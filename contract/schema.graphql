@@ -1,0 +1,752 @@
+input AssignUserRoleInput {
+  roleName: String!
+  userUniqueId: String!
+}
+
+type CampaignEntity {
+  bodyHtml: String!
+  bodyText: String!
+  createdAt: DateTime!
+  isActive: Boolean!
+  recipientCount: Int!
+  scheduledAt: DateTime
+  sentAt: DateTime
+  status: CampaignStatus!
+  subject: String!
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+input CampaignFilterInput {
+  createdAt: DateRangeInput
+  isActive: Boolean
+  isDeleted: Boolean
+  status: CampaignStatus
+  subject: String
+  uniqueId: String
+  updatedAt: DateRangeInput
+}
+
+type CampaignListResponse {
+  data: [CampaignEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type CampaignMutationResponse {
+  data: CampaignEntity!
+  message: String!
+}
+
+enum CampaignOrderField {
+  CREATED_AT
+  SCHEDULED_AT
+  STATUS
+  SUBJECT
+}
+
+input CampaignOrderInput {
+  direction: OrderDirection! = DESC
+  field: CampaignOrderField! = CREATED_AT
+}
+
+type CampaignRecipientEntity {
+  createdAt: DateTime!
+  error: String
+  isActive: Boolean!
+  sentAt: DateTime
+  status: CampaignRecipientStatus!
+
+  """Recipient email (via subscriber)"""
+  subscriberEmail: String!
+
+  """Recipient first name"""
+  subscriberFirstName: String!
+
+  """Recipient last name"""
+  subscriberLastName: String!
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+input CampaignRecipientFilterInput {
+  status: CampaignRecipientStatus
+}
+
+type CampaignRecipientListResponse {
+  data: [CampaignRecipientEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+enum CampaignRecipientStatus {
+  FAILED
+  PENDING
+  QUEUED
+  SENT
+}
+
+enum CampaignStatus {
+  DRAFT
+  FAILED
+  SCHEDULED
+  SENDING
+  SENT
+}
+
+type ChangePasswordResponse {
+  message: String!
+}
+
+input CreateCampaignInput {
+  bodyHtml: String!
+  bodyText: String!
+  subject: String!
+}
+
+input CreatePostInput {
+  bodyHtml: String!
+  canonicalUrl: String
+  coverImageUniqueId: String
+  excerpt: String
+  locale: String
+  metaDescription: String
+  metaTitle: String
+  noIndex: Boolean
+  publishedAt: DateTime
+  slug: String
+  status: PostStatus
+  title: String!
+  translationKey: String
+}
+
+input CreateRedirectInput {
+  """Source path, e.g. /blog/old-slug"""
+  fromPath: String!
+  statusCode: Int = 301
+  toPath: String!
+}
+
+input CreateRoleInput {
+  description: String
+  name: String!
+  permissionNames: [String!]
+}
+
+input CreateUserInput {
+  email: String!
+  firstName: String!
+  lastName: String!
+  password: String!
+
+  """Direct permissions to grant in addition to the role."""
+  permissionNames: [String!]
+
+  """Role to assign. Defaults to the standard user role."""
+  roleName: String
+}
+
+input DateRangeInput {
+  from: DateTime
+  to: DateTime
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+type DeleteCampaignResponse {
+  message: String!
+}
+
+type DeletePostResponse {
+  message: String!
+}
+
+type DeleteRedirectResponse {
+  message: String!
+}
+
+type DeleteRoleResponse {
+  message: String!
+}
+
+type DeleteUserResponse {
+  message: String!
+}
+
+type FileEntity {
+  createdAt: DateTime!
+  filename: String!
+  isActive: Boolean!
+  mimeType: String!
+  size: Int!
+  uniqueId: String!
+  updatedAt: DateTime!
+  uri: String!
+}
+
+input FileFilterInput {
+  createdAt: DateRangeInput
+  filename: String
+  isActive: Boolean
+  isDeleted: Boolean
+  mimeType: String
+  uniqueId: String
+  updatedAt: DateRangeInput
+}
+
+type FileListResponse {
+  data: [FileEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+enum FileOrderField {
+  CREATED_AT
+  FILENAME
+  SIZE
+}
+
+input FileOrderInput {
+  direction: OrderDirection! = DESC
+  field: FileOrderField! = CREATED_AT
+}
+
+type MarkAllNotificationsReadResponse {
+  message: String!
+}
+
+type Mutation {
+  assignUserRole(assignUserRoleInput: AssignUserRoleInput!): UserMutationResponse!
+  changePassword(currentPassword: String!, newPassword: String!): ChangePasswordResponse!
+  createCampaign(input: CreateCampaignInput!): CampaignMutationResponse!
+  createPost(input: CreatePostInput!): PostMutationResponse!
+  createRedirect(input: CreateRedirectInput!): RedirectMutationResponse!
+  createRole(createRoleInput: CreateRoleInput!): RoleMutationResponse!
+  createUser(createUserInput: CreateUserInput!): UserMutationResponse!
+  deleteCampaign(uniqueId: String!): DeleteCampaignResponse!
+  deleteFile(uniqueId: String!): Boolean!
+  deletePost(uniqueId: String!): DeletePostResponse!
+  deleteRedirect(uniqueId: String!): DeleteRedirectResponse!
+  deleteRole(uniqueId: String!): DeleteRoleResponse!
+  deleteUser(uniqueId: String!): DeleteUserResponse!
+  forgotPassword(email: String!): Boolean!
+  markAllNotificationsRead: MarkAllNotificationsReadResponse!
+  markNotificationRead(uniqueId: String!): NotificationMutationResponse!
+  registerUser(registerUserInput: RegisterUserInput!): UserEntity!
+  resendVerification(email: String!): Boolean!
+  resetPassword(password: String!, token: String!): Boolean!
+  revokeSession(uniqueId: String!): Boolean!
+  scheduleCampaign(input: ScheduleCampaignInput!): CampaignMutationResponse!
+  sendCampaign(uniqueId: String!): CampaignMutationResponse!
+  setUserPermissions(setUserPermissionsInput: SetUserPermissionsInput!): UserMutationResponse!
+  subscribeToNewsletter: NewsletterMutationResponse!
+  trackPageView(input: TrackPageViewInput!): PageViewEntity!
+  unsubscribeFromNewsletter: NewsletterMutationResponse!
+  updateCampaign(input: UpdateCampaignInput!): CampaignMutationResponse!
+  updatePost(input: UpdatePostInput!): PostMutationResponse!
+  updateRole(updateRoleInput: UpdateRoleInput!): RoleMutationResponse!
+  updateUser(updateUserInput: UpdateUserInput!): UserMutationResponse!
+  verifyEmail(token: String!): UserEntity!
+}
+
+type NewsletterMutationResponse {
+  data: NewsletterSubscriberEntity!
+  message: String!
+}
+
+type NewsletterSubscriberEntity {
+  createdAt: DateTime!
+
+  """Subscriber email (via user), populated on admin listings"""
+  email: String
+  firstName: String
+  isActive: Boolean!
+  lastName: String
+  uniqueId: String!
+  updatedAt: DateTime!
+
+  """Subscriber's user uniqueId"""
+  userUniqueId: String!
+}
+
+input NewsletterSubscriberFilterInput {
+  email: String
+  isActive: Boolean
+}
+
+type NewsletterSubscriberListResponse {
+  data: [NewsletterSubscriberEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type NotificationEntity {
+  createdAt: DateTime!
+  isActive: Boolean!
+
+  """In-app route to navigate to when clicked"""
+  link: String
+
+  """Frontend i18n key for the notification body"""
+  messageKey: String!
+
+  """JSON-encoded interpolation values for the i18n keys"""
+  params: String
+  readAt: DateTime
+
+  """Frontend i18n key for the notification title"""
+  titleKey: String!
+  type: NotificationType!
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+type NotificationEvent {
+  body: String
+  resourceId: String
+  title: String!
+  type: String!
+}
+
+input NotificationFilterInput {
+  unreadOnly: Boolean
+}
+
+type NotificationListResponse {
+  data: [NotificationEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+
+  """Total unread notifications for the current user"""
+  unreadCount: Int!
+}
+
+type NotificationMutationResponse {
+  data: NotificationEntity!
+  message: String!
+}
+
+enum NotificationType {
+  ERROR
+  INFO
+  SUCCESS
+  WARNING
+}
+
+enum OrderDirection {
+  ASC
+  DESC
+}
+
+type PageViewEntity {
+  country: String
+  createdAt: DateTime!
+  path: String!
+  referrer: String
+  sessionId: String!
+  userAgent: String
+
+  """uniqueId of the signed-in user who viewed the page"""
+  userUniqueId: String
+}
+
+input PageViewFilterInput {
+  from: DateTime
+  path: String
+  sessionId: String
+  to: DateTime
+}
+
+type PageViewListResponse {
+  data: [PageViewEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+input PaginationInput {
+  limit: Int = 10
+  page: Int = 1
+}
+
+type PermissionEntity {
+  createdAt: DateTime!
+
+  """Permission description"""
+  description: String
+  isActive: Boolean!
+
+  """Permission key, e.g. users.delete"""
+  name: String!
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+type PostEntity {
+  bodyHtml: String!
+  canonicalUrl: String
+
+  """Cover image URI, resolved from the linked file"""
+  coverImage: String
+  createdAt: DateTime!
+  excerpt: String
+  isActive: Boolean!
+  locale: String!
+  metaDescription: String
+  metaTitle: String
+  noIndex: Boolean!
+  publishedAt: DateTime
+  slug: String!
+  status: PostStatus!
+  title: String!
+
+  """Shared by translations of the same article (hreflang groups)"""
+  translationKey: String!
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+input PostFilterInput {
+  locale: String
+  search: String
+  status: PostStatus
+}
+
+type PostListResponse {
+  data: [PostEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type PostMutationResponse {
+  data: PostEntity!
+  message: String!
+}
+
+enum PostStatus {
+  ARCHIVED
+  DRAFT
+  PUBLISHED
+}
+
+type Query {
+  getAllPermissions: [PermissionEntity!]!
+  getCampaign(uniqueId: String!): CampaignEntity!
+  getCampaignRecipients(campaignUniqueId: String!, filter: CampaignRecipientFilterInput, pagination: PaginationInput): CampaignRecipientListResponse!
+  getCampaigns(filter: CampaignFilterInput, orderBy: CampaignOrderInput, pagination: PaginationInput): CampaignListResponse!
+  getFile(uniqueId: String!): FileEntity!
+  getFiles(filter: FileFilterInput, orderBy: FileOrderInput, pagination: PaginationInput): FileListResponse!
+  getMyNotifications(filter: NotificationFilterInput, pagination: PaginationInput): NotificationListResponse!
+  getNewsletterSubscribers(filter: NewsletterSubscriberFilterInput, pagination: PaginationInput): NewsletterSubscriberListResponse!
+  getPageViews(filter: PageViewFilterInput, pagination: PaginationInput): PageViewListResponse!
+  getPost(uniqueId: String!): PostEntity!
+  getPostBySlug(locale: String, slug: String!): PostEntity!
+  getPosts(filter: PostFilterInput, pagination: PaginationInput): PostListResponse!
+  getPublishedPosts(locale: String, pagination: PaginationInput): PostListResponse!
+  getRedirects(pagination: PaginationInput): RedirectListResponse!
+  getRoles(filter: RoleFilterInput, orderBy: RoleOrderInput, pagination: PaginationInput): RoleListResponse!
+
+  """Returns the list of locales the backend supports"""
+  getSupportedLocales: [String!]!
+  getUsers(filter: UserFilterInput, orderBy: UserOrderInput, pagination: PaginationInput): UserListResponse!
+  getVisitorStats(filter: VisitorStatFilterInput, pagination: PaginationInput): VisitorStatListResponse!
+  me: UserEntity!
+  myNewsletterSubscription: NewsletterSubscriberEntity
+  mySessions: [SessionEntity!]!
+  resolveRedirect(path: String!): ResolvedRedirect
+}
+
+type RedirectEntity {
+  createdAt: DateTime!
+  fromPath: String!
+
+  """How often this redirect has been served"""
+  hitCount: Int!
+  isActive: Boolean!
+  statusCode: Int!
+  toPath: String!
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+type RedirectListResponse {
+  data: [RedirectEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type RedirectMutationResponse {
+  data: RedirectEntity!
+  message: String!
+}
+
+input RegisterUserInput {
+  email: String!
+  firstName: String!
+  lastName: String!
+  password: String!
+}
+
+type ResolvedRedirect {
+  statusCode: Int!
+  toPath: String!
+}
+
+type RoleEntity {
+  createdAt: DateTime!
+
+  """Role description"""
+  description: String
+  isActive: Boolean!
+
+  """Role name, e.g. ADMIN"""
+  name: String!
+  permissions: [PermissionEntity!]
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+input RoleFilterInput {
+  createdAt: DateRangeInput
+  isActive: Boolean
+  isDeleted: Boolean
+  name: String
+  uniqueId: String
+  updatedAt: DateRangeInput
+}
+
+type RoleListResponse {
+  data: [RoleEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type RoleMutationResponse {
+  data: RoleEntity!
+  message: String!
+}
+
+enum RoleOrderField {
+  CREATED_AT
+  NAME
+}
+
+input RoleOrderInput {
+  direction: OrderDirection! = DESC
+  field: RoleOrderField! = CREATED_AT
+}
+
+input ScheduleCampaignInput {
+  scheduledAt: DateTime!
+  uniqueId: String!
+}
+
+type SessionEntity {
+  createdAt: DateTime!
+  expiresAt: DateTime!
+  ipAddress: String
+  uniqueId: String!
+  userAgent: String
+}
+
+input SetUserPermissionsInput {
+  permissionNames: [String!]!
+  userUniqueId: String!
+}
+
+type Subscription {
+  """Receive real-time notifications"""
+  onNotification: NotificationEvent!
+}
+
+input TrackPageViewInput {
+  path: String!
+  referrer: String
+  sessionId: String!
+}
+
+input UpdateCampaignInput {
+  bodyHtml: String
+  bodyText: String
+  subject: String
+  uniqueId: String!
+}
+
+input UpdatePostInput {
+  bodyHtml: String
+  canonicalUrl: String
+  coverImageUniqueId: String
+  excerpt: String
+  locale: String
+  metaDescription: String
+  metaTitle: String
+  noIndex: Boolean
+  publishedAt: DateTime
+  slug: String
+  status: PostStatus
+  title: String
+  translationKey: String
+  uniqueId: String!
+}
+
+input UpdateRoleInput {
+  description: String
+  name: String
+  permissionNames: [String!]
+  uniqueId: String!
+}
+
+input UpdateUserInput {
+  """UniqueId of an uploaded file to set as avatar"""
+  avatarUniqueId: String
+  email: String
+  firstName: String
+  lastName: String
+  password: String
+
+  """Direct permissions to grant in addition to the role."""
+  permissionNames: [String!]
+
+  """BCP 47 locale tag (e.g. en, sw, fr)"""
+  preferredLocale: String
+
+  """Role to assign. Defaults to the standard user role."""
+  roleName: String
+  uniqueId: String!
+}
+
+type UserEntity {
+  """
+  All permissions: role permissions + direct user permissions (deduplicated)
+  """
+  allPermissions: [PermissionEntity!]
+  avatar: FileEntity
+  createdAt: DateTime!
+
+  """User Email"""
+  email: String!
+
+  """When the user verified their email address"""
+  emailVerifiedAt: DateTime
+
+  """First Name"""
+  firstName: String!
+  isActive: Boolean!
+
+  """User Last Name"""
+  lastName: String!
+
+  """Direct permissions granted to this user"""
+  permissions: [PermissionEntity!]
+
+  """Preferred display language (BCP 47 locale tag)"""
+  preferredLocale: String!
+
+  """User Role"""
+  role: RoleEntity!
+
+  """TenantId for SaaS Platforms"""
+  tenantId: String
+  uniqueId: String!
+  updatedAt: DateTime!
+}
+
+input UserFilterInput {
+  createdAt: DateRangeInput
+  email: String
+  firstName: String
+  isActive: Boolean
+  isDeleted: Boolean
+  lastName: String
+  role: String
+  uniqueId: String
+  updatedAt: DateRangeInput
+}
+
+type UserListResponse {
+  data: [UserEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type UserMutationResponse {
+  data: UserEntity!
+  message: String!
+}
+
+enum UserOrderField {
+  CREATED_AT
+  EMAIL
+  FIRST_NAME
+  LAST_NAME
+}
+
+input UserOrderInput {
+  direction: OrderDirection! = DESC
+  field: UserOrderField! = CREATED_AT
+}
+
+type VisitorStatEntity {
+  date: DateTime!
+  path: String!
+  uniqueVisitorCount: Int!
+  viewCount: Int!
+}
+
+input VisitorStatFilterInput {
+  from: DateTime
+  path: String
+  to: DateTime
+}
+
+type VisitorStatListResponse {
+  data: [VisitorStatEntity!]!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+  limit: Int!
+  page: Int!
+  total: Int!
+  totalPages: Int!
+}
