@@ -4,21 +4,49 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-async-graphql = { version = "7.2.1", features = ["chrono", "uuid"] }
+ammonia = "4.2.5"
+async-graphql = { version = "7.2.1", features = ["chrono", "uuid", "dataloader"] }
 async-graphql-axum = "7.2.1"
-axum = "0.8.9"
+async-trait = "0.1.92"
+axum = { version = "0.8.9", features = ["multipart", "ws"] }
+axum-extra = { version = "0.12.6", features = ["cookie"] }
+bcrypt = "0.19.3"
+bytes = "1.12.2"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
+cookie = "0.18.3"
 dotenvy = "0.15.7"
+futures-util = "0.3.34"
+hex = "0.4.3"
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
+lettre = { version = "0.11.25", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder", "pool"] }
+object_store = { version = "0.14.2", features = ["aws"] }
+rand = "0.10.4"
+redis = { version = "1.8.3", features = ["tokio-comp", "connection-manager"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+serde_path_to_error = "0.1.20"
+sha2 = "0.11.3"
+socketioxide = { version = "0.18.9", features = ["state", "extensions"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "chrono", "uuid"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "net"] }
-tower-http = { version = "0.7.1", features = ["cors", "compression-gzip", "trace"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+tower-http = { version = "0.7.1", features = ["cors", "compression-gzip", "trace", "catch-panic"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+unicode-normalization = "0.1.26"
 uuid = { version = "1.29.3", features = ["v7"] }
 
 [dev-dependencies]
+futures-util = "0.3.34"
 http-body-util = "0.1.5"
+tokio-tungstenite = "0.28"
 tower = { version = "0.5.3", features = ["util"] }
+
+# bcrypt at cost 12 takes seconds unoptimised; tests hash many passwords.
+[profile.dev.package.bcrypt]
+opt-level = 3
+
+[profile.dev.package.blowfish]
+opt-level = 3

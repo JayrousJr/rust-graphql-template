@@ -28,5 +28,16 @@
   "unsupported_file_type": "Aina ya faili haikubaliki",
   "invalid_path": "Njia ya faili si sahihi",
   "file_required": "Faili linahitajika",
-  "invalid_slug": "Kitambulisho cha URL si sahihi"
+  "invalid_slug": "Kitambulisho cha URL si sahihi",
+  "PAYLOAD_TOO_LARGE": "Ombi ni kubwa mno.",
+  "access_token_expired": "Muda wa kipindi chako umeisha. Onyesha upya tokeni yako au ingia tena.",
+  "access_token_invalid": "Tokeni ya kuingia si sahihi. Ingia tena upate mpya.",
+  "account_unavailable": "Akaunti hii imezimwa au haipo tena.",
+  "campaign_invalid_status": "Huwezi {action} kampeni iliyo katika hali ya {status}; lazima iwe {allowed}.",
+  "file_too_large": "Faili ni kubwa mno. Ukubwa wa juu ni MB {maxMb}.",
+  "invalid_body": "Maudhui ya ombi si JSON sahihi kwa njia hii.",
+  "missing_permission": "Unahitaji ruhusa ya '{permission}' kufanya hivi.",
+  "oauth_failed": "Kuingia kupitia mtoa huduma wa nje kumeshindwa. Tafadhali jaribu tena.",
+  "oauth_not_configured": "Kuingia kupitia mtoa huduma huyu hakujasanidiwa kwenye seva.",
+  "too_many_files": "Faili ni nyingi mno. Pakia zisizozidi {max} kwa wakati mmoja."
 }

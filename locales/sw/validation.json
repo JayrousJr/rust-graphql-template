@@ -20,5 +20,10 @@
   "isDefined": "{property} inahitajika.",
   "isOptional": "{property} ni ya hiari.",
   "failed": "Uthibitishaji wa taarifa umeshindwa.",
-  "isPath": "$property lazima ianze na /"
+  "isPath": "{property} lazima ianze na /",
+  "invalidType": "{property} ina aina isiyo sahihi.",
+  "isIn": "{property} lazima iwe mojawapo ya: {values}.",
+  "isLocale": "{property} lazima iwe lugha inayotumika.",
+  "notAllowed": "{property} si sehemu inayoruhusiwa.",
+  "notSelfRedirect": "{property} lazima itofautiane na njia ya chanzo."
 }
