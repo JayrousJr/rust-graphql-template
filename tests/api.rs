@@ -1,0 +1,195 @@
+mod common;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use common::{ALLOWED_ORIGIN, TestApp, get, post_json};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+#[sqlx::test]
+async fn root_answers_like_the_nestjs_app(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (status, _, body) = app.send(get("/api")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"HOORAY you have reached the backend");
+}
+
+#[sqlx::test]
+async fn health_reports_the_database_up(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (status, _, body) = app.json(get("/api/health")).await;
+    assert_eq!(status, StatusCode::OK);
+    let up = json!({ "database": { "status": "up" } });
+    assert_eq!(
+        body,
+        json!({ "status": "ok", "info": up, "error": {}, "details": up })
+    );
+}
+
+#[sqlx::test]
+async fn health_reports_503_when_the_database_is_gone(db: PgPool) {
+    let app = TestApp::new(db.clone()).await;
+    db.close().await;
+    let (status, _, body) = app.json(get("/api/health")).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["status"], "error");
+    assert_eq!(body["error"]["database"]["status"], "down");
+}
+
+#[sqlx::test]
+async fn lists_supported_locales(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let data = app.ok(None, "{ getSupportedLocales }", Value::Null).await;
+    assert_eq!(data, json!({ "getSupportedLocales": ["en", "sw"] }));
+}
+
+#[sqlx::test]
+async fn hides_the_schema_from_introspection_in_production(db: PgPool) {
+    let query = "{ __schema { queryType { name } } }";
+    let dev = TestApp::new(db.clone()).await;
+    let data = dev.ok(None, query, Value::Null).await;
+    assert_eq!(data["__schema"]["queryType"]["name"], "Query");
+
+    let prod = TestApp::with(db, &[("NODE_ENV", "production")]).await;
+    let response = prod.gql(None, query, Value::Null).await;
+    assert!(response["data"]["__schema"].is_null(), "{response}");
+}
+
+#[sqlx::test]
+async fn honours_a_custom_api_prefix(db: PgPool) {
+    let app = TestApp::with(db, &[("API_PREFIX", "v1")]).await;
+    assert_eq!(app.send(get("/v1/health")).await.0, StatusCode::OK);
+    assert_eq!(app.send(get("/api/health")).await.0, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn unknown_routes_answer_like_nest(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (status, headers, body) = app.json(get("/api/nope")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["message"], "Cannot GET /api/nope");
+    assert_eq!(body["requestId"], headers["x-request-id"].to_str().unwrap());
+}
+
+#[sqlx::test]
+async fn allows_credentialed_cors_only_from_configured_origins(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let preflight = |origin: &str| {
+        Request::options("/api/graphql")
+            .header(header::ORIGIN, origin)
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .header(
+                header::ACCESS_CONTROL_REQUEST_HEADERS,
+                "content-type,authorization",
+            )
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let (_, headers, _) = app.send(preflight(ALLOWED_ORIGIN)).await;
+    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], ALLOWED_ORIGIN);
+    assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+
+    let (_, headers, _) = app.send(preflight("https://evil.example")).await;
+    assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+}
+
+#[sqlx::test]
+async fn sets_helmet_security_headers(db: PgPool) {
+    let app = TestApp::with(db, &[("NODE_ENV", "production")]).await;
+    let (_, headers, _) = app.send(get("/api/health")).await;
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(headers["x-frame-options"], "SAMEORIGIN");
+    assert_eq!(headers["referrer-policy"], "no-referrer");
+    assert!(
+        headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("script-src 'self';")
+    );
+}
+
+#[sqlx::test]
+async fn rate_limits_per_client_and_path(db: PgPool) {
+    let app = TestApp::with(db, &[("THROTTLE_LIMIT", "2")]).await;
+    for remaining in ["1", "0"] {
+        let (status, headers, _) = app.send(get("/api/health")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers["x-ratelimit-remaining"], remaining);
+    }
+    let (status, headers, body) = app.json(get("/api/health")).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(headers.contains_key(header::RETRY_AFTER));
+    assert_eq!(body["code"], "TOO_MANY_REQUESTS");
+    assert_eq!(body["statusCode"], 429);
+
+    let request = post_json(
+        "/api/graphql",
+        json!({ "query": "{ getSupportedLocales }" }),
+    );
+    assert_eq!(app.send(request).await.0, StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn rate_limited_graphql_requests_get_a_graphql_error(db: PgPool) {
+    let app = TestApp::with(db, &[("THROTTLE_LIMIT", "1")]).await;
+    let query = || {
+        post_json(
+            "/api/graphql",
+            json!({ "query": "{ getSupportedLocales }" }),
+        )
+    };
+    app.send(query()).await;
+    let (status, _, body) = app.json(query()).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["errors"][0]["extensions"]["code"], "TOO_MANY_REQUESTS");
+    assert!(
+        body["errors"][0]["extensions"]["details"]["retryAfterSeconds"]
+            .as_u64()
+            .unwrap()
+            >= 1
+    );
+}
+
+#[sqlx::test]
+async fn refuses_cookie_only_state_changes_outside_auth_and_graphql(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let request = Request::post("/api/files/upload")
+        .header(header::COOKIE, "refresh_token=abc")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, body) = app.json(request).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        body,
+        json!({ "statusCode": 403, "message": "Invalid CSRF token", "code": "FORBIDDEN" })
+    );
+}
+
+#[sqlx::test]
+async fn translates_errors_into_the_requested_language(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let request = Request::post("/api/graphql")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-lang", "sw")
+        .body(Body::from(
+            json!({ "query": "{ me { email } }" }).to_string(),
+        ))
+        .unwrap();
+    let (_, _, body) = app.json(request).await;
+    let error = &body["errors"][0];
+    assert_eq!(error["extensions"]["code"], "UNAUTHENTICATED");
+    assert_eq!(error["extensions"]["messageKey"], "errors.UNAUTHENTICATED");
+    assert_ne!(
+        error["message"],
+        "Authentication required. Please log in to continue."
+    );
+}
+
+#[sqlx::test]
+async fn reports_graphql_validation_problems_verbatim(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let error = app.err(None, "{ noSuchField }", Value::Null).await;
+    assert_eq!(error["extensions"]["code"], "GRAPHQL_VALIDATION_FAILED");
+    assert!(error["message"].as_str().unwrap().contains("noSuchField"));
+}
