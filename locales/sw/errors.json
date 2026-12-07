@@ -39,5 +39,6 @@
   "missing_permission": "Unahitaji ruhusa ya '{permission}' kufanya hivi.",
   "oauth_failed": "Kuingia kupitia mtoa huduma wa nje kumeshindwa. Tafadhali jaribu tena.",
   "oauth_not_configured": "Kuingia kupitia mtoa huduma huyu hakujasanidiwa kwenye seva.",
-  "too_many_files": "Faili ni nyingi mno. Pakia zisizozidi {max} kwa wakati mmoja."
+  "too_many_files": "Faili ni nyingi mno. Pakia zisizozidi {max} kwa wakati mmoja.",
+  "rate_limited": "Maombi mengi mno. Jaribu tena baada ya sekunde {seconds}."
 }

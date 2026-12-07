@@ -9,6 +9,7 @@ use crate::common::{
 use crate::error::{AppError, AppResult, Message, Validation};
 use crate::graphql::{CtxExt, RolePermissions};
 use crate::permissions::{PermissionEntity, keys, missing_permissions};
+use crate::rate_limit::Tier;
 use crate::{list_response, message_response, mutation_response};
 
 #[derive(SimpleObject, FromRow, Debug, Clone, PartialEq, Eq)]
@@ -210,6 +211,7 @@ impl RolesQuery {
         filter: Option<RoleFilterInput>,
         order_by: Option<RoleOrderInput>,
     ) -> AppResult<RoleListResponse> {
+        ctx.rate_limit(Tier::List, "getRoles", None).await?;
         ctx.require(keys::ROLES_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         let filter = filter.unwrap_or_default();

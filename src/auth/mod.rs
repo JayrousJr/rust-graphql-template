@@ -19,6 +19,7 @@ use crate::mail::MailJob;
 use crate::message_response;
 use crate::notifications::{self, NotificationType, Notify};
 use crate::permissions::DEFAULT_ROLE_NAME;
+use crate::rate_limit::Tier;
 use crate::roles::require_by_name;
 use crate::users::{self, UserEntity, UserRow, repo};
 use crate::validate;
@@ -79,7 +80,10 @@ impl Auth {
             Err(TokenError::Invalid) => return Self::Rejected("errors.access_token_invalid"),
         };
         match repo::find_by_unique_id(&state.db, &claims.sub).await {
-            Ok(Some(user)) if user.is_active => Self::User(CurrentUser::from(&user)),
+            Ok(Some(user)) if user.is_active => {
+                crate::request::set_user(&user.unique_id);
+                Self::User(CurrentUser::from(&user))
+            }
             Ok(_) => Self::Rejected("errors.account_unavailable"),
             Err(err) => {
                 tracing::error!(error = %err, "could not load the token's user");
@@ -568,6 +572,7 @@ pub struct AuthQuery;
 #[Object]
 impl AuthQuery {
     async fn my_sessions(&self, ctx: &Context<'_>) -> AppResult<Vec<SessionEntity>> {
+        ctx.rate_limit(Tier::List, "sessions", None).await?;
         let user = ctx.user()?;
         sessions::list_active_for_user(&ctx.state().db, user.id).await
     }
@@ -583,6 +588,8 @@ impl AuthMutation {
         ctx: &Context<'_>,
         register_user_input: RegisterUserInput,
     ) -> AppResult<UserEntity> {
+        ctx.rate_limit(Tier::Strict, "register", Some(&register_user_input.email))
+            .await?;
         let input = register_user_input;
         register(
             ctx.state(),
@@ -597,10 +604,13 @@ impl AuthMutation {
     }
 
     async fn verify_email(&self, ctx: &Context<'_>, token: String) -> AppResult<UserEntity> {
+        ctx.rate_limit(Tier::Strict, "verify-email", None).await?;
         verify_email(ctx.state(), &token).await
     }
 
     async fn forgot_password(&self, ctx: &Context<'_>, email: String) -> AppResult<bool> {
+        ctx.rate_limit(Tier::Strict, "forgot-password", Some(&email))
+            .await?;
         forgot_password(ctx.state(), &email).await?;
         Ok(true)
     }
@@ -611,11 +621,14 @@ impl AuthMutation {
         token: String,
         password: String,
     ) -> AppResult<bool> {
+        ctx.rate_limit(Tier::Strict, "reset-password", None).await?;
         reset_password(ctx.state(), &token, &password).await?;
         Ok(true)
     }
 
     async fn resend_verification(&self, ctx: &Context<'_>, email: String) -> AppResult<bool> {
+        ctx.rate_limit(Tier::Strict, "resend-verification", Some(&email))
+            .await?;
         resend_verification(ctx.state(), &email).await?;
         Ok(true)
     }
@@ -626,6 +639,8 @@ impl AuthMutation {
         current_password: String,
         new_password: String,
     ) -> AppResult<ChangePasswordResponse> {
+        ctx.rate_limit(Tier::Strict, "change-password", None)
+            .await?;
         let user = ctx.user()?;
         change_password(ctx.state(), user, &current_password, &new_password).await?;
         Ok(ChangePasswordResponse {

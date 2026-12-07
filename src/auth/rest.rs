@@ -11,6 +11,7 @@ use serde::Deserialize;
 use crate::app::{AppState, ClientInfo};
 use crate::config::SameSite;
 use crate::error::{AppError, AppResult, ErrorCode};
+use crate::rate_limit::{Tier, limited};
 use crate::rest::{Body, Locale, message};
 
 use super::{AuthTokens, AuthUser, Registration, sessions};
@@ -18,20 +19,37 @@ use super::{AuthTokens, AuthUser, Registration, sessions};
 pub const REFRESH_COOKIE: &str = "refresh_token";
 const OAUTH_STATE_COOKIE: &str = "oauth_state";
 
-pub fn routes() -> Router<AppState> {
+/// Action names match the GraphQL mutations, so both share one counter.
+pub fn routes(state: &AppState) -> Router<AppState> {
+    let strict = |route, action| limited(route, state, Tier::Strict, action);
     Router::new()
-        .route("/register", post(register))
+        .route("/register", strict(post(register), "register"))
         .route("/google", get(google_start))
         .route("/google/callback", get(google_callback))
-        .route("/verify-email", post(verify_email))
-        .route("/resend-verification", post(resend_verification))
-        .route("/forgot-password", post(forgot_password))
-        .route("/reset-password", post(reset_password))
-        .route("/change-password", post(change_password))
-        .route("/sessions", get(list_sessions))
+        .route("/verify-email", strict(post(verify_email), "verify-email"))
+        .route(
+            "/resend-verification",
+            strict(post(resend_verification), "resend-verification"),
+        )
+        .route(
+            "/forgot-password",
+            strict(post(forgot_password), "forgot-password"),
+        )
+        .route(
+            "/reset-password",
+            strict(post(reset_password), "reset-password"),
+        )
+        .route(
+            "/change-password",
+            strict(post(change_password), "change-password"),
+        )
+        .route(
+            "/sessions",
+            limited(get(list_sessions), state, Tier::List, "sessions"),
+        )
         .route("/sessions/{unique_id}", delete(revoke_session))
-        .route("/login", post(login))
-        .route("/refresh", post(refresh))
+        .route("/login", strict(post(login), "login"))
+        .route("/refresh", strict(post(refresh), "refresh"))
         .route("/logout", post(logout))
         .route("/logout-all", post(logout_all))
 }

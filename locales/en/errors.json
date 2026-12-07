@@ -39,5 +39,6 @@
   "missing_permission": "You need the '{permission}' permission to do this.",
   "oauth_failed": "Signing in with the external provider failed. Please try again.",
   "oauth_not_configured": "Sign-in with this provider is not configured on the server.",
-  "too_many_files": "Too many files. Upload at most {max} at a time."
+  "too_many_files": "Too many files. Upload at most {max} at a time.",
+  "rate_limited": "Too many requests. Try again in {seconds} seconds."
 }

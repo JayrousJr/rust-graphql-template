@@ -43,7 +43,7 @@ pub fn config(overrides: &[(&str, &str)]) -> Config {
         ("JWT_ACCESS_SECRET", "test-access-secret-0123456789abcdef"),
         ("JWT_REFRESH_SECRET", "test-refresh-secret-0123456789abcdef"),
         ("CORS_ORIGINS", ALLOWED_ORIGIN),
-        ("THROTTLE_LIMIT", "10000"),
+        ("RATE_LIMIT_ENABLED", "false"),
         (
             "LOCALES_DIR",
             concat!(env!("CARGO_MANIFEST_DIR"), "/locales"),

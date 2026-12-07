@@ -30,6 +30,7 @@ use crate::i18n::I18n;
 use crate::newsletter::{NewsletterMutation, NewsletterQuery};
 use crate::notifications::{NotificationsMutation, NotificationsQuery};
 use crate::permissions::PermissionsQuery;
+use crate::rate_limit::{Caller, Tier, Verdict};
 use crate::request::RequestId;
 use crate::roles::{RolesMutation, RolesQuery};
 use crate::seo::{SeoMutation, SeoQuery};
@@ -138,6 +139,42 @@ pub trait CtxExt {
         }
     }
 
+    /// Counts this call against a rate limit tier, failing with a 429 once
+    /// the caller is over it. The response carries the X-RateLimit headers.
+    fn rate_limit(
+        &self,
+        tier: Tier,
+        action: &str,
+        email: Option<&str>,
+    ) -> impl std::future::Future<Output = AppResult<()>> + Send
+    where
+        Self: Sync,
+    {
+        async move {
+            let meta = self.meta();
+            let user = meta.user().map(|u| u.unique_id.as_str());
+            let email = email
+                .filter(|_| user.is_none())
+                .map(|e| e.trim().to_lowercase());
+            let caller = Caller {
+                ip: meta.client.ip.as_deref(),
+                user,
+                email: email.as_deref(),
+            };
+            let (verdict, result) =
+                match self.state().rate_limits.check(tier, action, &caller).await {
+                    Ok(verdict) => (verdict, Ok(())),
+                    Err(blocked) => (Some(blocked.verdict), Err(blocked.error)),
+                };
+            if let Some(verdict) = verdict {
+                self.set_headers(&verdict);
+            }
+            result
+        }
+    }
+
+    fn set_headers(&self, verdict: &Verdict);
+
     /// Translates a key into the request's language.
     fn t(&self, key: &str) -> String {
         self.state().i18n.translate(&self.meta().locale, key, &[])
@@ -155,6 +192,12 @@ impl CtxExt for Context<'_> {
 
     fn loader(&self) -> &DataLoader<DbLoader> {
         self.data_unchecked::<DataLoader<DbLoader>>()
+    }
+
+    fn set_headers(&self, verdict: &Verdict) {
+        for (name, value) in verdict.headers() {
+            self.insert_http_header(name, value);
+        }
     }
 }
 
@@ -202,6 +245,9 @@ pub async fn handler(
     };
 
     let mut request = request.into_inner();
+    if let Some(name) = &request.operation_name {
+        crate::request::set_operation(name);
+    }
     request.data = request_data(&state, meta.clone());
     let mut response = schema.execute(request).await;
 

@@ -15,6 +15,7 @@ use crate::error::{AppError, AppResult, ErrorCode};
 use crate::graphql::CtxExt;
 use crate::list_response;
 use crate::permissions::keys;
+use crate::rate_limit::Tier;
 
 pub use driver::{LocalStorage, S3Storage, Storage};
 
@@ -307,6 +308,7 @@ impl StorageQuery {
         filter: Option<FileFilterInput>,
         order_by: Option<FileOrderInput>,
     ) -> AppResult<FileListResponse> {
+        ctx.rate_limit(Tier::List, "getFiles", None).await?;
         ctx.require(keys::FILES_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         let filter = filter.unwrap_or_default();

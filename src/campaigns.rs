@@ -13,6 +13,7 @@ use crate::graphql::CtxExt;
 use crate::mail::MailJob;
 use crate::notifications::{self, NotificationType, Notify};
 use crate::permissions::keys;
+use crate::rate_limit::Tier;
 use crate::{list_response, message_response, mutation_response};
 
 #[derive(Enum, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
@@ -516,6 +517,7 @@ impl CampaignsQuery {
         filter: Option<CampaignFilterInput>,
         order_by: Option<CampaignOrderInput>,
     ) -> AppResult<CampaignListResponse> {
+        ctx.rate_limit(Tier::List, "getCampaigns", None).await?;
         ctx.require(keys::CAMPAIGNS_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         let filter = filter.unwrap_or_default();
@@ -542,6 +544,8 @@ impl CampaignsQuery {
         pagination: Option<PaginationInput>,
         filter: Option<CampaignRecipientFilterInput>,
     ) -> AppResult<CampaignRecipientListResponse> {
+        ctx.rate_limit(Tier::List, "getCampaignRecipients", None)
+            .await?;
         ctx.require(keys::CAMPAIGNS_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         let db = &ctx.state().db;

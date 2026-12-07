@@ -1,10 +1,9 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -14,19 +13,19 @@ use sqlx::PgPool;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
-use tower_http::trace::TraceLayer;
 
 use crate::auth::google::GoogleOauth;
 use crate::config::Config;
-use crate::error::{AppError, ErrorCode};
 use crate::events::Events;
-use crate::graphql::{self, ErrorRenderer, build_schema, negotiate_locale};
+use crate::graphql::{self, build_schema};
 use crate::i18n::I18n;
 use crate::mail::MailQueue;
 use crate::permissions::PermissionCache;
+use crate::rate_limit::{MemoryRateStore, RateLimiter, RateStore};
 use crate::request::{RequestId, assign_request_id, client_ip, peer_ip};
 use crate::storage::Storage;
 use crate::{auth, health, rest, seo, storage};
+use sentry::integrations::tower::NewSentryLayer;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -37,7 +36,7 @@ pub struct AppState {
     pub storage: Arc<dyn Storage>,
     pub permissions: PermissionCache,
     pub events: Events,
-    pub throttle: Throttle,
+    pub rate_limits: RateLimiter,
     pub http: reqwest::Client,
     pub google: Option<GoogleOauth>,
 }
@@ -56,7 +55,10 @@ impl AppState {
             .unwrap_or_default();
         Self {
             events: Events::new(config.jwt_access.clone()),
-            throttle: Throttle::new(config.throttle.limit, config.throttle.ttl),
+            rate_limits: RateLimiter::new(
+                config.rate_limit.clone(),
+                Arc::new(MemoryRateStore::default()),
+            ),
             google: config.google_oauth.clone().map(GoogleOauth::new),
             config: Arc::new(config),
             db,
@@ -66,6 +68,14 @@ impl AppState {
             permissions: PermissionCache::default(),
             http,
         }
+    }
+
+    /// Counters live in this process by default; production shares them
+    /// across replicas through Redis.
+    #[must_use]
+    pub fn with_rate_store(mut self, store: Arc<dyn RateStore>) -> Self {
+        self.rate_limits = RateLimiter::new(self.config.rate_limit.clone(), store);
+        self
     }
 }
 
@@ -100,58 +110,6 @@ impl FromRequestParts<AppState> for ClientInfo {
     }
 }
 
-/// (client address, path) → (window start, requests in the window)
-type Hits = HashMap<(String, String), (Instant, u32)>;
-
-/// A fixed-window request limit per client address and path.
-#[derive(Clone)]
-pub struct Throttle {
-    limit: u32,
-    window: Duration,
-    hits: Arc<Mutex<Hits>>,
-}
-
-pub struct Verdict {
-    pub allowed: bool,
-    pub limit: u32,
-    pub remaining: u32,
-    pub reset: Duration,
-}
-
-impl Throttle {
-    pub fn new(limit: u32, window: Duration) -> Self {
-        Self {
-            limit,
-            window,
-            hits: Arc::default(),
-        }
-    }
-
-    pub fn check(&self, client: &str, path: &str) -> Verdict {
-        let now = Instant::now();
-        let mut hits = self
-            .hits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if hits.len() > 10_000 {
-            hits.retain(|_, (start, _)| now.duration_since(*start) < self.window);
-        }
-        let entry = hits
-            .entry((client.to_owned(), path.to_owned()))
-            .or_insert((now, 0));
-        if now.duration_since(entry.0) >= self.window {
-            *entry = (now, 0);
-        }
-        entry.1 = entry.1.saturating_add(1);
-        Verdict {
-            allowed: entry.1 <= self.limit,
-            limit: self.limit,
-            remaining: self.limit.saturating_sub(entry.1),
-            reset: self.window.saturating_sub(now.duration_since(entry.0)),
-        }
-    }
-}
-
 pub fn router(state: AppState) -> Router {
     let schema = build_schema(!state.config.is_production());
     let prefix = state.config.prefix_path();
@@ -160,7 +118,7 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(root))
         .route("/health", get(health::check))
         .route("/graphql", get(graphql::get_handler).post(graphql::handler))
-        .nest("/auth", auth::rest::routes())
+        .nest("/auth", auth::rest::routes(&state))
         .nest("/files", storage::rest::routes())
         .merge(seo::routes());
 
@@ -179,15 +137,14 @@ pub fn router(state: AppState) -> Router {
         .layer(CatchPanicLayer::custom(internal_error))
         .layer(CompressionLayer::new())
         .layer(middleware::from_fn_with_state(state.clone(), csrf))
-        .layer(middleware::from_fn_with_state(state.clone(), throttle))
         .layer(state.events.layer())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             security_headers,
         ))
         .layer(cors(&state.config.cors_origins))
-        .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(assign_request_id))
+        .layer(NewSentryLayer::<Request>::new_from_top())
         .with_state(state)
 }
 
@@ -312,104 +269,4 @@ async fn csrf(State(state): State<AppState>, request: Request, next: Next) -> Re
     }
     let body = json!({ "statusCode": 403, "message": "Invalid CSRF token", "code": "FORBIDDEN" });
     (StatusCode::FORBIDDEN, Json(body)).into_response()
-}
-
-async fn throttle(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let (parts, body) = request.into_parts();
-    let client = ClientInfo::from_parts(&parts, state.config.trust_proxy)
-        .ip
-        .unwrap_or_else(|| "unknown".to_owned());
-    let verdict = state.throttle.check(&client, parts.uri.path());
-    let headers = rate_headers(&verdict);
-
-    let mut response = if verdict.allowed {
-        next.run(Request::from_parts(parts, body)).await
-    } else {
-        tracing::warn!("Rate limit hit: {client} {}", parts.uri.path());
-        too_many_requests(&state, &parts, &verdict)
-    };
-    response.headers_mut().extend(headers);
-    response
-}
-
-fn rate_headers(verdict: &Verdict) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    let reset = verdict.reset.as_secs().max(1);
-    for (name, value) in [
-        ("x-ratelimit-limit", u64::from(verdict.limit)),
-        ("x-ratelimit-remaining", u64::from(verdict.remaining)),
-        ("x-ratelimit-reset", reset),
-    ] {
-        headers.insert(HeaderName::from_static(name), HeaderValue::from(value));
-    }
-    if !verdict.allowed {
-        headers.insert(header::RETRY_AFTER, HeaderValue::from(reset));
-    }
-    headers
-}
-
-/// GraphQL clients get a GraphQL error they already know how to read; REST
-/// clients get the usual error body.
-fn too_many_requests(state: &AppState, parts: &Parts, verdict: &Verdict) -> Response {
-    let error = AppError::new(ErrorCode::TooManyRequests).details(
-        json!({ "retryAfterSeconds": verdict.reset.as_secs().max(1), "limit": verdict.limit }),
-    );
-    let request_id = parts
-        .extensions
-        .get::<RequestId>()
-        .map(|r| r.0.clone())
-        .unwrap_or_default();
-    let locale = negotiate_locale(&state.i18n, &auth::Auth::Anonymous, &parts.headers);
-    let renderer = ErrorRenderer {
-        i18n: &state.i18n,
-        locale: &locale,
-        request_id: &request_id,
-        expose_debug: !state.config.is_production(),
-    };
-    let extensions = renderer.app_error(&error);
-    let body = if parts.uri.path().ends_with("/graphql") {
-        json!({
-            "data": null,
-            "errors": [{ "message": extensions["message"], "extensions": extensions }],
-        })
-    } else {
-        let mut body = json!({
-            "statusCode": 429,
-            "error": "Too Many Requests",
-            "message": extensions["message"],
-        });
-        for key in ["code", "messageKey", "details", "requestId"] {
-            if let Some(value) = extensions.get(key) {
-                body[key] = value.clone();
-            }
-        }
-        body
-    };
-    (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn throttles_per_client_and_path() {
-        let throttle = Throttle::new(2, Duration::from_secs(60));
-        assert!(throttle.check("a", "/x").allowed);
-        let second = throttle.check("a", "/x");
-        assert!(second.allowed);
-        assert_eq!(second.remaining, 0);
-        assert!(!throttle.check("a", "/x").allowed);
-        assert!(throttle.check("a", "/y").allowed);
-        assert!(throttle.check("b", "/x").allowed);
-    }
-
-    #[test]
-    fn starts_a_new_window_once_the_old_one_ends() {
-        let throttle = Throttle::new(1, Duration::from_millis(20));
-        assert!(throttle.check("a", "/x").allowed);
-        assert!(!throttle.check("a", "/x").allowed);
-        std::thread::sleep(Duration::from_millis(25));
-        assert!(throttle.check("a", "/x").allowed);
-    }
 }

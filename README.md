@@ -60,11 +60,32 @@ Invalid input lists every bad field at once under `errors`, each with
 carries the underlying failure. REST errors carry the same fields beside
 NestJS's `statusCode`, `message` and `error`.
 
+## Errors, logs and rate limits
+
+The same settings as the NestJS template, from the same `.env`:
+
+- **Sentry** (`SENTRY_DSN`): every `error` log line, 5xx and panic is
+  reported, tagged with `request_id` and the user's uniqueId; 4xx too
+  with `SENTRY_REPORT_CLIENT_ERRORS=true`. Each request is traced, continuing
+  the caller's trace from `sentry-trace` headers. Request bodies, cookies,
+  query strings and all headers but a short allowlist are never sent.
+- **Logs** are JSON lines on stdout (pretty in development) with
+  `requestId` and `userId`, plus one access line per request. `LOG_FILE`
+  adds daily files.
+- **Rate limits**: `strict` on login, register, the password and
+  email-verification flows and refresh, per IP and per account; `list` on
+  listing queries, per user or IP. REST and GraphQL count the same action
+  together. Counters live in Redis; if Redis fails, requests go through and
+  the failure is logged.
+
 ## Layout
 
 | Module | Contents |
 | --- | --- |
-| `app` | state, router, security headers, CSRF guard, rate limiting |
+| `app` | state, router, security headers, CSRF guard |
+| `rate_limit` | `strict` and `list` tiers, Redis counters |
+| `observability` | Sentry setup and scrubbing, JSON log lines |
+| `request` | request ids, request context, access log |
 | `graphql` | schema, request context, error rendering, DataLoaders |
 | `auth` | tokens, sessions, login lockout, password flows, Google, REST routes |
 | `users`, `roles`, `permissions` | accounts and access control (60s permission cache) |
@@ -100,8 +121,6 @@ fixes (NestJS branch `fix/rust-parity`):
 ## Where it differs from the NestJS template
 
 - No Swagger UI.
-- Rate limiting is a per-instance fixed window per client address and path,
-  not per resolver and not shared across replicas.
 - The CSRF guard refuses cookie-only, state-changing REST calls outside
   `/auth/*` and GraphQL, instead of issuing double-submit tokens.
   Every such route already needs a bearer token.

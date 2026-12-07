@@ -44,10 +44,99 @@ pub struct JwtConfig {
     pub expires_in: Duration,
 }
 
-#[derive(Debug, Clone)]
-pub struct ThrottleConfig {
-    pub ttl: Duration,
+/// At most `limit` requests per `window`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateRule {
     pub limit: u32,
+    pub window: Duration,
+}
+
+/// `strict` guards sign-in and account recovery, `list` guards listings;
+/// other endpoints are not limited.
+#[derive(Debug, Clone)]
+pub struct RateLimitConfig {
+    pub enabled: bool,
+    pub strict: RateRule,
+    pub list: RateRule,
+}
+
+/// The NestJS logger's level names, so both templates read the same `.env`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogLevel {
+    Fatal,
+    Error,
+    Warn,
+    Log,
+    Debug,
+    Verbose,
+}
+
+impl LogLevel {
+    /// The tracing filter directive for this level.
+    pub fn directive(self) -> &'static str {
+        match self {
+            Self::Fatal | Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Log => "info",
+            Self::Debug => "debug",
+            Self::Verbose => "trace",
+        }
+    }
+}
+
+impl FromStr for LogLevel {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s.to_ascii_lowercase().as_str() {
+            "fatal" => Self::Fatal,
+            "error" => Self::Error,
+            "warn" => Self::Warn,
+            "log" => Self::Log,
+            "debug" => Self::Debug,
+            "verbose" => Self::Verbose,
+            _ => return Err(()),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogFormat {
+    Json,
+    Pretty,
+}
+
+impl FromStr for LogFormat {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "json" => Ok(Self::Json),
+            "pretty" => Ok(Self::Pretty),
+            _ => Err(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LogConfig {
+    pub level: LogLevel,
+    pub format: LogFormat,
+    /// Also write JSON lines to daily files: `logs/app.log` becomes
+    /// `logs/app.2026-12-06.log`.
+    pub file: Option<String>,
+    pub file_retention_days: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct SentryConfig {
+    /// Empty disables reporting.
+    pub dsn: Option<String>,
+    pub environment: String,
+    pub release: Option<String>,
+    pub traces_sample_rate: f32,
+    /// 5xx and unexpected errors are always reported; this adds 4xx ones.
+    pub report_client_errors: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -112,7 +201,9 @@ pub struct Config {
     pub jwt_access: JwtConfig,
     pub jwt_refresh: JwtConfig,
     pub cors_origins: Vec<String>,
-    pub throttle: ThrottleConfig,
+    pub rate_limit: RateLimitConfig,
+    pub log: LogConfig,
+    pub sentry: SentryConfig,
     pub trust_proxy: u32,
     pub cookie_same_site: SameSite,
     pub multi_tenancy: bool,
@@ -165,9 +256,23 @@ impl Config {
             jwt_access: env.jwt("JWT_ACCESS", "15m"),
             jwt_refresh: env.jwt("JWT_REFRESH", "7d"),
             cors_origins: env.list("CORS_ORIGINS", "http://localhost:3005"),
-            throttle: ThrottleConfig {
-                ttl: Duration::from_millis(env.parse("THROTTLE_TTL", 60_000)),
-                limit: env.parse("THROTTLE_LIMIT", 100),
+            rate_limit: RateLimitConfig {
+                enabled: env.parse("RATE_LIMIT_ENABLED", true),
+                strict: env.rate_rule("RATE_LIMIT_STRICT", 5, 600),
+                list: env.rate_rule("RATE_LIMIT_LIST", 60, 60),
+            },
+            log: LogConfig {
+                level: LogLevel::Log,
+                format: LogFormat::Json,
+                file: env.optional("LOG_FILE"),
+                file_retention_days: env.parse("LOG_FILE_RETENTION_DAYS", 14),
+            },
+            sentry: SentryConfig {
+                dsn: env.optional("SENTRY_DSN"),
+                environment: String::new(),
+                release: env.optional("SENTRY_RELEASE"),
+                traces_sample_rate: 0.1,
+                report_client_errors: env.parse("SENTRY_REPORT_CLIENT_ERRORS", false),
             },
             trust_proxy: env.parse("TRUST_PROXY", 0),
             cookie_same_site: env.parse("COOKIE_SAMESITE", SameSite::Strict),
@@ -182,6 +287,7 @@ impl Config {
             mail: MailTransport::Log,
             storage: StorageConfig::Local { dir: String::new() },
         };
+        let development = config.environment == Environment::Development;
         let config = Config {
             sitemap_url: env.optional("SITEMAP_URL").unwrap_or_else(|| {
                 format!("{}/sitemap.xml", config.frontend_url.trim_end_matches('/'))
@@ -189,6 +295,33 @@ impl Config {
             google_oauth: env.google_oauth(),
             mail: env.mail(),
             storage: env.storage(),
+            log: LogConfig {
+                level: env.parse(
+                    "LOG_LEVEL",
+                    if development {
+                        LogLevel::Debug
+                    } else {
+                        LogLevel::Log
+                    },
+                ),
+                format: env.parse(
+                    "LOG_FORMAT",
+                    if development {
+                        LogFormat::Pretty
+                    } else {
+                        LogFormat::Json
+                    },
+                ),
+                ..config.log
+            },
+            sentry: SentryConfig {
+                environment: env.string("SENTRY_ENVIRONMENT", config.environment.as_str()),
+                traces_sample_rate: env.sample_rate(
+                    "SENTRY_TRACES_SAMPLE_RATE",
+                    if development { 1.0 } else { 0.1 },
+                ),
+                ..config.sentry
+            },
             ..config
         };
 
@@ -254,6 +387,32 @@ impl Env {
                     .push(format!("{key} has an invalid value: {raw:?}"));
                 default
             }),
+        }
+    }
+
+    fn rate_rule(&mut self, prefix: &str, limit: u32, window_seconds: u64) -> RateRule {
+        let limit_key = format!("{prefix}_LIMIT");
+        let window_key = format!("{prefix}_WINDOW_SECONDS");
+        let rule = RateRule {
+            limit: self.parse(&limit_key, limit),
+            window: Duration::from_secs(self.parse(&window_key, window_seconds)),
+        };
+        if rule.limit == 0 {
+            self.errors.push(format!("{limit_key} must be at least 1"));
+        }
+        if rule.window.is_zero() {
+            self.errors.push(format!("{window_key} must be at least 1"));
+        }
+        rule
+    }
+
+    fn sample_rate(&mut self, key: &str, default: f32) -> f32 {
+        let rate = self.parse(key, default);
+        if (0.0..=1.0).contains(&rate) {
+            rate
+        } else {
+            self.errors.push(format!("{key} must be between 0 and 1"));
+            default
         }
     }
 
@@ -362,6 +521,16 @@ pub fn parse_duration(raw: &str) -> Option<Duration> {
     Some(Duration::from_millis((value * ms_per_unit).round() as u64))
 }
 
+impl Environment {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Development => "development",
+            Self::Production => "production",
+            Self::Test => "test",
+        }
+    }
+}
+
 impl FromStr for Environment {
     type Err = ();
 
@@ -418,13 +587,62 @@ mod tests {
             config.jwt_refresh.expires_in,
             Duration::from_secs(7 * 86_400)
         );
-        assert_eq!(config.throttle.ttl, Duration::from_secs(60));
-        assert_eq!(config.throttle.limit, 100);
+        assert!(config.rate_limit.enabled);
+        assert_eq!(
+            config.rate_limit.strict,
+            RateRule {
+                limit: 5,
+                window: Duration::from_secs(600)
+            }
+        );
+        assert_eq!(
+            config.rate_limit.list,
+            RateRule {
+                limit: 60,
+                window: Duration::from_secs(60)
+            }
+        );
+        assert_eq!(config.log.level, LogLevel::Debug);
+        assert_eq!(config.log.format, LogFormat::Pretty);
+        assert_eq!(config.sentry.dsn, None);
+        assert_eq!(config.sentry.environment, "development");
+        assert!((config.sentry.traces_sample_rate - 1.0).abs() < f32::EPSILON);
         assert_eq!(config.cookie_same_site, SameSite::Strict);
         assert_eq!(config.retention.soft_deleted_days, 30);
         assert_eq!(config.retention.page_view_days, 90);
         assert!(!config.multi_tenancy);
         assert_eq!(config.redis.password, None);
+    }
+
+    #[test]
+    fn logs_json_and_samples_fewer_traces_outside_development() {
+        let config = Config::from_vars(vars(&[("NODE_ENV", "production")])).unwrap();
+
+        assert_eq!(config.log.level, LogLevel::Log);
+        assert_eq!(config.log.format, LogFormat::Json);
+        assert_eq!(config.sentry.environment, "production");
+        assert!((config.sentry.traces_sample_rate - 0.1).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn rejects_unusable_observability_and_rate_limit_values() {
+        let err = Config::from_vars(vars(&[
+            ("RATE_LIMIT_STRICT_LIMIT", "0"),
+            ("RATE_LIMIT_LIST_WINDOW_SECONDS", "0"),
+            ("SENTRY_TRACES_SAMPLE_RATE", "2"),
+            ("LOG_LEVEL", "loud"),
+        ]))
+        .unwrap_err()
+        .to_string();
+
+        for key in [
+            "RATE_LIMIT_STRICT_LIMIT",
+            "RATE_LIMIT_LIST_WINDOW_SECONDS",
+            "SENTRY_TRACES_SAMPLE_RATE",
+            "LOG_LEVEL",
+        ] {
+            assert!(err.contains(key), "{key} missing from: {err}");
+        }
     }
 
     #[test]

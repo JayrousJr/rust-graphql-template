@@ -14,6 +14,7 @@ use crate::common::{Page, Paginated, PaginationInput, Timestamp, new_unique_id, 
 use crate::error::{AppError, AppResult, Validation};
 use crate::graphql::CtxExt;
 use crate::permissions::keys;
+use crate::rate_limit::Tier;
 use crate::{list_response, message_response, mutation_response};
 
 pub const REDIRECT_STATUSES: [i32; 4] = [301, 302, 307, 308];
@@ -296,6 +297,7 @@ impl SeoQuery {
         ctx: &Context<'_>,
         pagination: Option<PaginationInput>,
     ) -> AppResult<RedirectListResponse> {
+        ctx.rate_limit(Tier::List, "getRedirects", None).await?;
         ctx.require(keys::SEO_MANAGE, &[]).await?;
         let page = Page::from_input(pagination)?;
         Ok(list(&ctx.state().db, page).await?.into())

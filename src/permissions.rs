@@ -9,6 +9,7 @@ use sqlx::{FromRow, PgPool};
 use crate::common::Timestamp;
 use crate::error::AppResult;
 use crate::graphql::CtxExt;
+use crate::rate_limit::Tier;
 
 /// Every permission key. Each is a `permissions.name` row (see the seeder) and
 /// is referenced from resolvers, so a typo is a compile error.
@@ -163,6 +164,8 @@ pub struct PermissionsQuery;
 #[Object]
 impl PermissionsQuery {
     async fn get_all_permissions(&self, ctx: &Context<'_>) -> AppResult<Vec<PermissionEntity>> {
+        ctx.rate_limit(Tier::List, "getAllPermissions", None)
+            .await?;
         ctx.require(keys::PERMISSIONS_READ, &[]).await?;
         let rows = sqlx::query_as::<_, PermissionEntity>(AssertSqlSafe(format!(
             "SELECT {PERMISSION_COLUMNS} FROM permissions p WHERE p.is_deleted = false ORDER BY p.name"

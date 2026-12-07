@@ -2,7 +2,7 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use common::{ALLOWED_ORIGIN, TestApp, get, post_json};
+use common::{ALLOWED_ORIGIN, TestApp, code, get, post_json};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -109,46 +109,100 @@ async fn sets_helmet_security_headers(db: PgPool) {
     );
 }
 
-#[sqlx::test]
-async fn rate_limits_per_client_and_path(db: PgPool) {
-    let app = TestApp::with(db, &[("THROTTLE_LIMIT", "2")]).await;
-    for remaining in ["1", "0"] {
-        let (status, headers, _) = app.send(get("/api/health")).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers["x-ratelimit-remaining"], remaining);
-    }
-    let (status, headers, body) = app.json(get("/api/health")).await;
-    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-    assert!(headers.contains_key(header::RETRY_AFTER));
-    assert_eq!(body["code"], "TOO_MANY_REQUESTS");
-    assert_eq!(body["statusCode"], 429);
+fn limited_app_overrides(limit: &'static str) -> [(&'static str, &'static str); 4] {
+    [
+        ("RATE_LIMIT_ENABLED", "true"),
+        ("RATE_LIMIT_STRICT_LIMIT", limit),
+        ("RATE_LIMIT_LIST_LIMIT", limit),
+        ("TRUST_PROXY", "1"),
+    ]
+}
 
-    let request = post_json(
-        "/api/graphql",
-        json!({ "query": "{ getSupportedLocales }" }),
-    );
-    assert_eq!(app.send(request).await.0, StatusCode::OK);
+fn forgot_password_from(ip: &str, email: &str) -> Request<Body> {
+    Request::post("/api/auth/forgot-password")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", ip)
+        .body(Body::from(json!({ "email": email }).to_string()))
+        .unwrap()
 }
 
 #[sqlx::test]
-async fn rate_limited_graphql_requests_get_a_graphql_error(db: PgPool) {
-    let app = TestApp::with(db, &[("THROTTLE_LIMIT", "1")]).await;
-    let query = || {
-        post_json(
-            "/api/graphql",
-            json!({ "query": "{ getSupportedLocales }" }),
-        )
-    };
-    app.send(query()).await;
-    let (status, _, body) = app.json(query()).await;
+async fn strict_routes_block_an_address_past_the_limit(db: PgPool) {
+    let app = TestApp::with(db, &limited_app_overrides("2")).await;
+    for (n, remaining) in ["1", "0"].into_iter().enumerate() {
+        let email = format!("someone{n}@example.com");
+        let (status, headers, _) = app.send(forgot_password_from("203.0.113.1", &email)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(headers["x-ratelimit-limit"], "2");
+        assert_eq!(headers["x-ratelimit-remaining"], remaining);
+    }
+
+    let (status, headers, body) = app
+        .json(forgot_password_from("203.0.113.1", "other@example.com"))
+        .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(body["errors"][0]["extensions"]["code"], "TOO_MANY_REQUESTS");
-    assert!(
-        body["errors"][0]["extensions"]["details"]["retryAfterSeconds"]
-            .as_u64()
-            .unwrap()
-            >= 1
+    assert_eq!(headers[header::RETRY_AFTER], "600");
+    assert_eq!(body["statusCode"], 429);
+    assert_eq!(body["code"], "TOO_MANY_REQUESTS");
+    assert_eq!(
+        body["message"],
+        "Too many requests. Try again in 600 seconds."
     );
+    assert_eq!(body["details"]["scope"], "ip");
+    assert_eq!(body["details"]["windowSeconds"], 600);
+    assert!(body["requestId"].is_string());
+
+    let (status, _, _) = app
+        .send(forgot_password_from("203.0.113.2", "other@example.com"))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test]
+async fn rest_and_graphql_share_an_account_counter_across_addresses(db: PgPool) {
+    let app = TestApp::with(db, &limited_app_overrides("2")).await;
+    for ip in ["203.0.113.1", "203.0.113.2"] {
+        let (status, _, _) = app
+            .send(forgot_password_from(ip, "Victim@Example.com"))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+
+    let request = Request::post("/api/graphql")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", "203.0.113.3")
+        .body(Body::from(
+            json!({ "query": r#"mutation { forgotPassword(email: "victim@example.com") }"# })
+                .to_string(),
+        ))
+        .unwrap();
+    let (status, headers, body) = app.json(request).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::RETRY_AFTER], "600");
+    let error = &body["errors"][0];
+    assert_eq!(code(error), "TOO_MANY_REQUESTS");
+    assert_eq!(error["extensions"]["details"]["scope"], "account");
+}
+
+#[sqlx::test]
+async fn listings_are_limited_and_other_operations_are_not(db: PgPool) {
+    let app = TestApp::with(db, &limited_app_overrides("1")).await;
+    let query = |q: &str| post_json("/api/graphql", json!({ "query": q }));
+
+    let (_, headers, body) = app.json(query("{ getPublishedPosts { total } }")).await;
+    assert!(body["errors"].is_null(), "{body}");
+    assert_eq!(headers["x-ratelimit-remaining"], "0");
+    let (_, _, body) = app.json(query("{ getPublishedPosts { total } }")).await;
+    assert_eq!(code(&body["errors"][0]), "TOO_MANY_REQUESTS");
+    assert_eq!(body["errors"][0]["extensions"]["details"]["scope"], "ip");
+
+    for _ in 0..3 {
+        let (_, headers, body) = app.json(query("{ getSupportedLocales }")).await;
+        assert!(body["errors"].is_null(), "{body}");
+        assert!(!headers.contains_key("x-ratelimit-limit"));
+    }
+    let (_, headers, _) = app.send(get("/api/health")).await;
+    assert!(!headers.contains_key("x-ratelimit-limit"));
 }
 
 #[sqlx::test]

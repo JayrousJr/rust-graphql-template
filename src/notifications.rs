@@ -7,6 +7,7 @@ use crate::app::AppState;
 use crate::common::{Filter, Page, PaginationInput, Timestamp, clamp_i32, new_unique_id};
 use crate::error::{AppError, AppResult};
 use crate::graphql::CtxExt;
+use crate::rate_limit::Tier;
 use crate::{message_response, mutation_response};
 
 /// Stored as the Postgres enum `"NotificationType"`; read and written as text.
@@ -139,6 +140,8 @@ impl NotificationsQuery {
         pagination: Option<PaginationInput>,
         filter: Option<NotificationFilterInput>,
     ) -> AppResult<NotificationListResponse> {
+        ctx.rate_limit(Tier::List, "getMyNotifications", None)
+            .await?;
         let user = ctx.user()?;
         let page = Page::from_input(pagination)?;
         let unread_only = filter.and_then(|f| f.unread_only).unwrap_or(false);

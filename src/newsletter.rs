@@ -9,6 +9,7 @@ use crate::error::{AppError, AppResult};
 use crate::graphql::CtxExt;
 use crate::mail::{MailJob, NewsletterChange};
 use crate::permissions::keys;
+use crate::rate_limit::Tier;
 use crate::{list_response, mutation_response};
 
 #[derive(SimpleObject, FromRow, Debug, Clone, PartialEq, Eq)]
@@ -163,6 +164,8 @@ impl NewsletterQuery {
         pagination: Option<PaginationInput>,
         filter: Option<NewsletterSubscriberFilterInput>,
     ) -> AppResult<NewsletterSubscriberListResponse> {
+        ctx.rate_limit(Tier::List, "getNewsletterSubscribers", None)
+            .await?;
         ctx.require(keys::NEWSLETTER_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         let filter = filter.unwrap_or_default();

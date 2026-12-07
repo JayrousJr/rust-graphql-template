@@ -12,6 +12,7 @@ use crate::common::{
 use crate::error::{AppError, AppResult, Message, Validation};
 use crate::graphql::{CtxExt, FileById, RoleById, RolePermissions, UserPermissions};
 use crate::permissions::{ADMIN_ROLE_NAME, DEFAULT_ROLE_NAME, PermissionEntity, keys};
+use crate::rate_limit::Tier;
 use crate::roles::{RoleEntity, ensure_permissions_exist, require_by_name};
 use crate::storage::FileEntity;
 use crate::validate;
@@ -357,6 +358,7 @@ impl UsersQuery {
         filter: Option<UserFilterInput>,
         order_by: Option<UserOrderInput>,
     ) -> AppResult<UserListResponse> {
+        ctx.rate_limit(Tier::List, "getUsers", None).await?;
         ctx.require(keys::USERS_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         let filter = filter.unwrap_or_default();

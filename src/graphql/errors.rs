@@ -96,13 +96,17 @@ impl ErrorRenderer<'_> {
     }
 }
 
+/// Server errors are logged at `error`, which also reports them to Sentry.
 fn log(app: &AppError) {
     let status = app.code.status();
     if status >= 500 {
-        tracing::error!(error = %app, "request failed");
-    } else if status == 401 || status == 403 {
-        tracing::warn!(error = %app, "access denied");
-    } else {
-        tracing::debug!(error = %app, "request rejected");
+        tracing::error!(error = %app, status, "request failed");
+        return;
     }
+    if status == 401 || status == 403 {
+        tracing::warn!(error = %app, status, "access denied");
+    } else {
+        tracing::debug!(error = %app, status, "request rejected");
+    }
+    crate::observability::report_client_error(app);
 }

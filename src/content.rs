@@ -13,6 +13,7 @@ use crate::common::{
 use crate::error::{AppError, AppResult, Message, Validation};
 use crate::graphql::CtxExt;
 use crate::permissions::keys;
+use crate::rate_limit::Tier;
 use crate::{list_response, message_response, mutation_response};
 
 pub const DEFAULT_LOCALE: &str = "en";
@@ -513,6 +514,8 @@ impl ContentQuery {
         locale: Option<String>,
         pagination: Option<PaginationInput>,
     ) -> AppResult<PostListResponse> {
+        ctx.rate_limit(Tier::List, "getPublishedPosts", None)
+            .await?;
         let page = Page::from_input(pagination)?;
         let filter = PostFilterInput {
             locale,
@@ -537,6 +540,7 @@ impl ContentQuery {
         filter: Option<PostFilterInput>,
         pagination: Option<PaginationInput>,
     ) -> AppResult<PostListResponse> {
+        ctx.rate_limit(Tier::List, "getPosts", None).await?;
         ctx.require(keys::CONTENT_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         let filter = filter.unwrap_or_default();

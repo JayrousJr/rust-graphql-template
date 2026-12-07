@@ -9,6 +9,7 @@ use crate::error::{AppResult, Validation};
 use crate::graphql::CtxExt;
 use crate::list_response;
 use crate::permissions::keys;
+use crate::rate_limit::Tier;
 
 const MAX_PATH_LENGTH: usize = 2048;
 
@@ -208,6 +209,7 @@ impl VisitorsQuery {
         pagination: Option<PaginationInput>,
         filter: Option<PageViewFilterInput>,
     ) -> AppResult<PageViewListResponse> {
+        ctx.rate_limit(Tier::List, "getPageViews", None).await?;
         ctx.require(keys::ANALYTICS_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         Ok(
@@ -223,6 +225,7 @@ impl VisitorsQuery {
         pagination: Option<PaginationInput>,
         filter: Option<VisitorStatFilterInput>,
     ) -> AppResult<VisitorStatListResponse> {
+        ctx.rate_limit(Tier::List, "getVisitorStats", None).await?;
         ctx.require(keys::ANALYTICS_READ, &[]).await?;
         let page = Page::from_input(pagination)?;
         Ok(stats(&ctx.state().db, &filter.unwrap_or_default(), page)

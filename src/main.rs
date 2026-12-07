@@ -6,21 +6,28 @@ use rust_graphql_template::config::Config;
 use rust_graphql_template::i18n::I18n;
 use rust_graphql_template::mail::worker::MailWorker;
 use rust_graphql_template::mail::{RedisMailQueue, transport};
-use rust_graphql_template::{AppState, db, jobs, router, storage};
+use rust_graphql_template::rate_limit::RedisRateStore;
+use rust_graphql_template::{AppState, db, jobs, observability, router, storage};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tracing_subscriber::EnvFilter;
 
 const MAIL_QUEUE_PREFIX: &str = "mail";
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     dotenvy::dotenv().ok();
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
-
     let config = Config::from_env()?;
+    // Sentry starts before the runtime so every worker thread reports to it.
+    let _sentry = observability::init_sentry(&config.sentry);
+    let _log_file = observability::init_logging(&config.log);
+
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run(config))
+        .inspect_err(|err| tracing::error!(error = %err, "the server stopped"))
+}
+
+async fn run(config: Config) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let i18n = I18n::load(&config.locales_dir)?;
     let db = db::connect(&config.database_url).await?;
     db::migrate(&db).await?;
@@ -38,7 +45,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let port = config.port;
     let prefix = config.prefix_path();
-    let state = AppState::new(config, db, i18n, Arc::new(queue.clone()), storage);
+    let rate_store = RedisRateStore::connect(&config.redis.url()).await?;
+    let state = AppState::new(config, db, i18n, Arc::new(queue.clone()), storage)
+        .with_rate_store(Arc::new(rate_store));
 
     let shutdown = CancellationToken::new();
     let worker = MailWorker {
