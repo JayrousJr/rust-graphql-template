@@ -24,7 +24,7 @@ use crate::permissions::PermissionCache;
 use crate::rate_limit::{MemoryRateStore, RateLimiter, RateStore};
 use crate::request::{RequestId, assign_request_id, client_ip, peer_ip};
 use crate::storage::Storage;
-use crate::{auth, health, rest, seo, storage};
+use crate::{app_version, auth, health, rest, seo, storage};
 use sentry::integrations::tower::NewSentryLayer;
 
 #[derive(Clone)]
@@ -120,7 +120,8 @@ pub fn router(state: AppState) -> Router {
         .route("/graphql", get(graphql::get_handler).post(graphql::handler))
         .nest("/auth", auth::rest::routes(&state))
         .nest("/files", storage::rest::routes())
-        .merge(seo::routes());
+        .merge(seo::routes())
+        .merge(app_version::routes());
 
     let app = if prefix.is_empty() {
         api

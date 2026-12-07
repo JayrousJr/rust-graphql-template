@@ -21,6 +21,7 @@ pub use errors::ErrorRenderer;
 pub use loaders::{DbLoader, FileById, RoleById, RolePermissions, UserPermissions};
 
 use crate::app::{AppState, ClientInfo};
+use crate::app_version::AppVersionQuery;
 use crate::auth::{Auth, AuthMutation, AuthQuery, CurrentUser};
 use crate::campaigns::{CampaignsMutation, CampaignsQuery};
 use crate::content::{ContentMutation, ContentQuery};
@@ -56,6 +57,7 @@ pub struct Query(
     ContentQuery,
     SeoQuery,
     VisitorsQuery,
+    AppVersionQuery,
 );
 
 #[derive(MergedObject, Default)]

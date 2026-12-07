@@ -40,5 +40,6 @@
   "oauth_failed": "Signing in with the external provider failed. Please try again.",
   "oauth_not_configured": "Sign-in with this provider is not configured on the server.",
   "too_many_files": "Too many files. Upload at most {max} at a time.",
-  "rate_limited": "Too many requests. Try again in {seconds} seconds."
+  "rate_limited": "Too many requests. Try again in {seconds} seconds.",
+  "invalid_app_version": "\"{version}\" is not a valid app version; send it as MAJOR.MINOR.PATCH, for example 2.4.1."
 }

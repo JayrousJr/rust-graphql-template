@@ -25,6 +25,7 @@ Migrations run at startup. Outside production the seeder creates
 | `/api/files/*` | `upload`, `upload-many`, `download/*path` |
 | `/api/sitemap.xml`, `/api/robots.txt` | crawler files |
 | `/api/health` | database check (503 when it is down) |
+| `/api/app/version` | client update check, same as the `appVersionStatus` query |
 | `/socket.io/` namespace `/ws` | real-time notifications; authenticate with `auth: { token }` |
 
 ## Tests
@@ -36,6 +37,28 @@ cargo test
 
 Every module has integration tests that run against a fresh database per test
 (`#[sqlx::test]`). The Redis queue tests need the Redis from `docker compose`.
+
+CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, clippy with warnings
+as errors and the tests against Postgres and Redis, then builds the Docker image.
+
+## Docker
+
+```sh
+docker build -t rust-graphql-template .
+docker run --env-file .env -p 3005:3005 rust-graphql-template
+docker run --env-file .env rust-graphql-template seed
+```
+
+The image is a release build on Debian slim, about 200 MB, running as a
+non-root user with `NODE_ENV=production`. For the API with its own Postgres and
+Redis, set `POSTGRES_PASSWORD` and `REDIS_PASSWORD` in `.env`, then:
+
+```sh
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml run --rm api seed
+```
+
+Uploads live in the `uploads` volume.
 
 ## Errors
 
@@ -78,6 +101,14 @@ The same settings as the NestJS template, from the same `.env`:
   together. Counters live in Redis; if Redis fails, requests go through and
   the failure is logged.
 
+## Client update check
+
+Clients call `appVersionStatus(platform, version)` or
+`GET /api/app/version?platform=android&version=2.1.0` on launch. `hardUpdate` is
+true below `APP_<PLATFORM>_MIN_VERSION` (block until updated) and `softUpdate`
+below `APP_<PLATFORM>_LATEST_VERSION` (offer the update). Versions compare
+numerically, so `2.10` is newer than `2.9`. A platform with nothing set asks nothing.
+
 ## Layout
 
 | Module | Contents |
@@ -95,6 +126,7 @@ The same settings as the NestJS template, from the same `.env`:
 | `newsletter`, `campaigns` | subscriptions, campaign fan-out and scheduling |
 | `content`, `seo`, `visitors` | posts, redirects, sitemap, page views and daily stats |
 | `jobs`, `retention` | the scheduled tasks (UTC) and data purges |
+| `app_version` | client update check |
 
 ## Fixes found while porting
 

@@ -40,5 +40,6 @@
   "oauth_failed": "Kuingia kupitia mtoa huduma wa nje kumeshindwa. Tafadhali jaribu tena.",
   "oauth_not_configured": "Kuingia kupitia mtoa huduma huyu hakujasanidiwa kwenye seva.",
   "too_many_files": "Faili ni nyingi mno. Pakia zisizozidi {max} kwa wakati mmoja.",
-  "rate_limited": "Maombi mengi mno. Jaribu tena baada ya sekunde {seconds}."
+  "rate_limited": "Maombi mengi mno. Jaribu tena baada ya sekunde {seconds}.",
+  "invalid_app_version": "\"{version}\" si toleo sahihi la programu; litume kama MAJOR.MINOR.PATCH, kwa mfano 2.4.1."
 }

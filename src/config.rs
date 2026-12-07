@@ -3,6 +3,8 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
+use crate::app_version::{AppVersions, ClientPlatform, compare_versions, parse_version};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Environment {
     Development,
@@ -210,6 +212,7 @@ pub struct Config {
     pub retention: RetentionConfig,
     pub locales_dir: String,
     pub sitemap_url: String,
+    pub app_versions: AppVersions,
     pub google_oauth: Option<GoogleOauthConfig>,
     pub mail: MailTransport,
     pub storage: StorageConfig,
@@ -283,6 +286,7 @@ impl Config {
             },
             locales_dir: env.string("LOCALES_DIR", "locales"),
             sitemap_url: String::new(),
+            app_versions: env.app_versions(),
             google_oauth: None,
             mail: MailTransport::Log,
             storage: StorageConfig::Local { dir: String::new() },
@@ -414,6 +418,50 @@ impl Env {
             self.errors.push(format!("{key} must be between 0 and 1"));
             default
         }
+    }
+
+    /// `APP_<PLATFORM>_MIN_VERSION`, `_LATEST_VERSION` and `_STORE_URL` per platform.
+    fn app_versions(&mut self) -> AppVersions {
+        let mut versions = AppVersions::default();
+        for platform in ClientPlatform::ALL {
+            let name = platform.name();
+            let policy = versions.get_mut(platform);
+            policy.minimum = self.version(&format!("APP_{name}_MIN_VERSION"));
+            policy.latest = self.version(&format!("APP_{name}_LATEST_VERSION"));
+            let store_key = format!("APP_{name}_STORE_URL");
+            policy.store_url = self.optional(&store_key);
+            if policy
+                .store_url
+                .as_deref()
+                .is_some_and(|url| reqwest::Url::parse(url).is_err())
+            {
+                self.errors.push(format!("{store_key} must be a URL"));
+            }
+            let parsed = |v: &Option<String>| v.as_deref().and_then(parse_version);
+            if let (Some(min), Some(max)) = (parsed(&policy.minimum), parsed(&policy.latest))
+                && compare_versions(&min, &max).is_gt()
+            {
+                let (min, max) = (
+                    policy.minimum.clone().unwrap(),
+                    policy.latest.clone().unwrap(),
+                );
+                self.errors.push(format!(
+                    "APP_{name}_MIN_VERSION ({min}) is newer than APP_{name}_LATEST_VERSION ({max})"
+                ));
+            }
+        }
+        versions
+    }
+
+    fn version(&mut self, key: &str) -> Option<String> {
+        let raw = self.optional(key)?;
+        if parse_version(&raw).is_none() {
+            self.errors.push(format!(
+                "{key} must look like MAJOR.MINOR.PATCH, got {raw:?}"
+            ));
+            return None;
+        }
+        Some(raw)
     }
 
     fn google_oauth(&self) -> Option<GoogleOauthConfig> {
@@ -643,6 +691,47 @@ mod tests {
         ] {
             assert!(err.contains(key), "{key} missing from: {err}");
         }
+    }
+
+    #[test]
+    fn reads_app_version_policies_per_platform() {
+        let config = Config::from_vars(vars(&[
+            ("APP_IOS_MIN_VERSION", "2.0"),
+            ("APP_IOS_LATEST_VERSION", "2.0.0"),
+            ("APP_IOS_STORE_URL", "itms-apps://apps.apple.com/app/id1"),
+            ("APP_ANDROID_LATEST_VERSION", "3.1.0"),
+        ]))
+        .unwrap();
+
+        let ios = config.app_versions.get(ClientPlatform::Ios);
+        assert_eq!(ios.minimum.as_deref(), Some("2.0"));
+        assert_eq!(
+            ios.store_url.as_deref(),
+            Some("itms-apps://apps.apple.com/app/id1")
+        );
+        let android = config.app_versions.get(ClientPlatform::Android);
+        assert_eq!(android.minimum, None);
+        assert_eq!(android.latest.as_deref(), Some("3.1.0"));
+        assert_eq!(config.app_versions.web, Default::default());
+    }
+
+    #[test]
+    fn rejects_unusable_app_version_policies() {
+        let err = Config::from_vars(vars(&[
+            ("APP_ANDROID_MIN_VERSION", "2.10.0"),
+            ("APP_ANDROID_LATEST_VERSION", "2.9.0"),
+            ("APP_IOS_MIN_VERSION", "v2"),
+            ("APP_WEB_STORE_URL", "not a link"),
+        ]))
+        .unwrap_err()
+        .to_string();
+
+        assert!(
+            err.contains("APP_ANDROID_MIN_VERSION (2.10.0) is newer"),
+            "{err}"
+        );
+        assert!(err.contains("APP_IOS_MIN_VERSION"), "{err}");
+        assert!(err.contains("APP_WEB_STORE_URL must be a URL"), "{err}");
     }
 
     #[test]

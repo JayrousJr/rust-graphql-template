@@ -206,6 +206,69 @@ async fn listings_are_limited_and_other_operations_are_not(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn tells_clients_whether_they_must_or_may_update(db: PgPool) {
+    let app = TestApp::with(
+        db,
+        &[
+            ("APP_ANDROID_MIN_VERSION", "2.0.0"),
+            ("APP_ANDROID_LATEST_VERSION", "2.4.1"),
+            (
+                "APP_ANDROID_STORE_URL",
+                "https://play.google.com/store/apps/details?id=app",
+            ),
+        ],
+    )
+    .await;
+    let status = "query($p: ClientPlatform!, $v: String!) { appVersionStatus(platform: $p, version: $v) \
+                  { platform currentVersion minimumVersion latestVersion hardUpdate softUpdate storeUrl } }";
+
+    let data = app
+        .ok(None, status, json!({ "p": "ANDROID", "v": "1.9" }))
+        .await;
+    assert_eq!(
+        data["appVersionStatus"],
+        json!({
+            "platform": "ANDROID",
+            "currentVersion": "1.9",
+            "minimumVersion": "2.0.0",
+            "latestVersion": "2.4.1",
+            "hardUpdate": true,
+            "softUpdate": false,
+            "storeUrl": "https://play.google.com/store/apps/details?id=app",
+        })
+    );
+    let error = app
+        .err(None, status, json!({ "p": "IOS", "v": "2.x" }))
+        .await;
+    assert_eq!(code(&error), "BAD_USER_INPUT");
+    assert_eq!(
+        error["extensions"]["details"]["expectedFormat"],
+        "MAJOR.MINOR.PATCH"
+    );
+
+    let (status, _, body) = app
+        .json(get("/api/app/version?platform=android&version=2.1"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (body["hardUpdate"].as_bool(), body["softUpdate"].as_bool()),
+        (Some(false), Some(true))
+    );
+
+    let (status, _, body) = app
+        .json(get("/api/app/version?platform=windows&debug=1"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let fields: Vec<_> = body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["field"].as_str().unwrap())
+        .collect();
+    assert_eq!(fields, ["debug", "platform", "version"]);
+}
+
+#[sqlx::test]
 async fn refuses_cookie_only_state_changes_outside_auth_and_graphql(db: PgPool) {
     let app = TestApp::new(db).await;
     let request = Request::post("/api/files/upload")

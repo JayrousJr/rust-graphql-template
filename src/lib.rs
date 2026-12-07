@@ -1,4 +1,5 @@
 pub mod app;
+pub mod app_version;
 pub mod auth;
 pub mod campaigns;
 pub mod common;

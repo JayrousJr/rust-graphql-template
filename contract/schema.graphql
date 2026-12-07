@@ -1,3 +1,24 @@
+type AppVersionStatus {
+  """The version the client reported"""
+  currentVersion: String!
+
+  """
+  The client is older than minimumVersion and must update before it can be used
+  """
+  hardUpdate: Boolean!
+  latestVersion: String
+
+  """Oldest version still allowed to run"""
+  minimumVersion: String
+  platform: ClientPlatform!
+
+  """
+  A newer version is available; the client may offer to update and carry on
+  """
+  softUpdate: Boolean!
+  storeUrl: String
+}
+
 input AssignUserRoleInput {
   roleName: String!
   userUniqueId: String!
@@ -104,6 +125,12 @@ enum CampaignStatus {
 
 type ChangePasswordResponse {
   message: String!
+}
+
+enum ClientPlatform {
+  ANDROID
+  IOS
+  WEB
 }
 
 input CreateCampaignInput {
@@ -460,6 +487,7 @@ enum PostStatus {
 }
 
 type Query {
+  appVersionStatus(platform: ClientPlatform!, version: String!): AppVersionStatus!
   getAllPermissions: [PermissionEntity!]!
   getCampaign(uniqueId: String!): CampaignEntity!
   getCampaignRecipients(campaignUniqueId: String!, filter: CampaignRecipientFilterInput, pagination: PaginationInput): CampaignRecipientListResponse!
