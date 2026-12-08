@@ -210,11 +210,12 @@ const PRODUCTION_CSP: &str = "default-src 'self';base-uri 'self';font-src 'self'
 form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';\
 script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests";
 
-/// GraphiQL loads its scripts and styles from a CDN.
+/// Apollo Sandbox loads its script from a CDN and runs in an iframe from
+/// sandbox.embed.apollographql.com.
 const DEVELOPMENT_CSP: &str = "default-src 'self';base-uri 'self';font-src 'self' https: data:;\
 form-action 'self';frame-ancestors 'self';img-src 'self' data: https:;object-src 'none';\
 script-src 'self' https: 'unsafe-inline';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';\
-connect-src 'self' ws: wss: https:;upgrade-insecure-requests";
+frame-src 'self' https://sandbox.embed.apollographql.com;connect-src 'self' ws: wss: https:;upgrade-insecure-requests";
 
 /// The headers helmet sets by default.
 async fn security_headers(State(state): State<AppState>, request: Request, next: Next) -> Response {

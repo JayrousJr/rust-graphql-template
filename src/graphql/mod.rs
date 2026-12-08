@@ -8,7 +8,7 @@ use async_graphql::dataloader::DataLoader;
 use async_graphql::extensions::{
     Extension, ExtensionContext, ExtensionFactory, NextResolve, ResolveInfo,
 };
-use async_graphql::http::{ALL_WEBSOCKET_PROTOCOLS, GraphiQLSource};
+use async_graphql::http::ALL_WEBSOCKET_PROTOCOLS;
 use async_graphql::{Context, Data, MergedObject, Object, Schema, ServerResult, Value};
 use async_graphql_axum::{GraphQLProtocol, GraphQLRequest, GraphQLResponse, GraphQLWebSocket};
 use axum::Extension as AxumExtension;
@@ -265,7 +265,7 @@ pub async fn handler(
     response.into()
 }
 
-/// GET: a GraphQL-over-WebSocket upgrade for subscriptions, or GraphiQL
+/// GET: a GraphQL-over-WebSocket upgrade for subscriptions, or Apollo Sandbox
 /// outside production.
 pub async fn get_handler(
     State(state): State<AppState>,
@@ -299,16 +299,40 @@ pub async fn get_handler(
         }
         _ if !state.config.is_production() => {
             let endpoint = format!("{}/graphql", state.config.prefix_path());
-            Html(
-                GraphiQLSource::build()
-                    .endpoint(&endpoint)
-                    .subscription_endpoint(&endpoint)
-                    .finish(),
-            )
-            .into_response()
+            Html(apollo_sandbox(&endpoint)).into_response()
         }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Apollo Sandbox, the same IDE the NestJS template serves. Its iframe hands
+/// each request back to this page, so queries stay same-origin and need no CORS.
+fn apollo_sandbox(endpoint: &str) -> String {
+    let endpoint = serde_json::to_string(endpoint).unwrap_or_else(|_| "\"/graphql\"".into());
+    format!(
+        r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apollo Sandbox</title>
+<style>html, body {{ margin: 0; height: 100%; }} #sandbox {{ height: 100%; }}</style>
+</head>
+<body>
+<div id="sandbox"></div>
+<script src="https://embeddable-sandbox.cdn.apollographql.com/_latest/embeddable-sandbox.umd.production.min.js"></script>
+<script>
+  const endpoint = new URL({endpoint}, location.href).href;
+  new window.EmbeddedSandbox({{
+    target: "#sandbox",
+    initialEndpoint: endpoint,
+    initialSubscriptionEndpoint: endpoint.replace(/^http/, "ws"),
+  }});
+</script>
+</body>
+</html>
+"##
+    )
 }
 
 /// Logs every mutation, and queries slower than half a second, with who ran them.
