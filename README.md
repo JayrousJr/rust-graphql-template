@@ -6,14 +6,28 @@ without changes. `tests/contract.rs` fails if the two GraphQL schemas drift apar
 
 Built with axum, async-graphql, sqlx (PostgreSQL), Redis, socketioxide and lettre.
 
+## Starting a new project
+
+```sh
+git clone https://github.com/JayrousJr/rust-graphql-template.git my-shop
+cd my-shop
+./scripts/init.sh my-shop             # add -y to skip the question
+```
+
+`init.sh` renames the crate, binaries and database to `my-shop`, writes `.env`
+with new JWT secrets and free ports, and sets `COMPOSE_PROJECT_NAME` so the
+project gets its own containers and volumes. It then replaces the template's git
+history with a single commit, after asking. Running it a second time does nothing.
+
 ## Running it
 
 ```sh
 docker compose up -d                  # PostgreSQL and Redis
-cp .env.example .env                  # then set the two JWT secrets
 cargo run --bin seed                  # permissions, USER/ADMIN roles, demo accounts
-cargo run                             # http://localhost:3005/api
+cargo run                             # http://localhost:<PORT>/api
 ```
+
+Without `init.sh`, copy `.env.example` to `.env` and set the two JWT secrets first.
 
 Migrations run at startup. Outside production the seeder creates
 `admin@example.com` and `user@example.com`, both with password `Password123!`.
