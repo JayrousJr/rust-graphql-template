@@ -1,3 +1,4 @@
+-- database: :memory:
 -- Initial schema, generated from the NestJS template's Prisma schema.
 
 -- CreateSchema

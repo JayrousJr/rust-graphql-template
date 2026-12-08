@@ -1,0 +1,11 @@
+target
+.git
+.github
+.env
+.env.*
+!.env.example
+uploads
+*.log
+logs
+tests
+contract

@@ -20,5 +20,10 @@
   "isDefined": "{property} is required.",
   "isOptional": "{property} is optional.",
   "failed": "Input validation failed.",
-  "isPath": "$property must start with /"
+  "isPath": "{property} must start with /",
+  "invalidType": "{property} has the wrong type.",
+  "isIn": "{property} must be one of: {values}.",
+  "isLocale": "{property} must be a supported locale.",
+  "notAllowed": "{property} is not an allowed field.",
+  "notSelfRedirect": "{property} must differ from the source path."
 }

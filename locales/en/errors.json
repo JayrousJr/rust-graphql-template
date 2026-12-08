@@ -28,5 +28,18 @@
   "unsupported_file_type": "Unsupported file type",
   "invalid_path": "Invalid file path",
   "file_required": "A file is required",
-  "invalid_slug": "Invalid slug"
+  "invalid_slug": "Invalid slug",
+  "PAYLOAD_TOO_LARGE": "The request is too large.",
+  "access_token_expired": "Your session has expired. Refresh your access token or log in again.",
+  "access_token_invalid": "The access token is invalid. Log in again to get a new one.",
+  "account_unavailable": "This account is deactivated or no longer exists.",
+  "campaign_invalid_status": "Cannot {action} a campaign that is {status}; it must be {allowed}.",
+  "file_too_large": "The file is too large. The maximum size is {maxMb} MB.",
+  "invalid_body": "The request body is not valid JSON for this endpoint.",
+  "missing_permission": "You need the '{permission}' permission to do this.",
+  "oauth_failed": "Signing in with the external provider failed. Please try again.",
+  "oauth_not_configured": "Sign-in with this provider is not configured on the server.",
+  "too_many_files": "Too many files. Upload at most {max} at a time.",
+  "rate_limited": "Too many requests. Try again in {seconds} seconds.",
+  "invalid_app_version": "\"{version}\" is not a valid app version; send it as MAJOR.MINOR.PATCH, for example 2.4.1."
 }
