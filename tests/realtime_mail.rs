@@ -183,11 +183,11 @@ async fn streams_graphql_subscriptions_over_websocket(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn serves_graphiql_outside_production_only(db: PgPool) {
+async fn serves_apollo_sandbox_outside_production_only(db: PgPool) {
     let dev = TestApp::new(db.clone()).await;
     let (status, _, body) = dev.send(common::get("/api/graphql")).await;
     assert_eq!(status, axum::http::StatusCode::OK);
-    assert!(String::from_utf8(body).unwrap().contains("graphiql"));
+    assert!(String::from_utf8(body).unwrap().contains("EmbeddedSandbox"));
 
     let prod = TestApp::with(db, &[("NODE_ENV", "production")]).await;
     assert_eq!(

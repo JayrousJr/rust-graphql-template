@@ -34,7 +34,7 @@ Migrations run at startup. Outside production the seeder creates
 
 | Path | What |
 | --- | --- |
-| `POST /api/graphql` | GraphQL; `GET` opens GraphiQL (not in production) or a `graphql-transport-ws` subscription |
+| `POST /api/graphql` | GraphQL; `GET` opens Apollo Sandbox (not in production) or a `graphql-transport-ws` subscription |
 | `/api/auth/*` | register, login, refresh, logout, logout-all, verify-email, resend-verification, forgot/reset/change-password, sessions, Google sign-in |
 | `/api/files/*` | `upload`, `upload-many`, `download/*path` |
 | `/api/sitemap.xml`, `/api/robots.txt` | crawler files |
