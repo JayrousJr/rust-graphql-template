@@ -89,9 +89,45 @@ impl FromRequestParts<AppState> for Locale {
     }
 }
 
-/// `{ "message": <translated success key> }`
-pub fn message(state: &AppState, locale: &Locale, key: &str) -> Json<Value> {
-    Json(json!({ "message": state.i18n.translate(&locale.0, key, &[]) }))
+/// A translated success message.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub struct MessageBody {
+    pub message: String,
+}
+
+pub fn message(state: &AppState, locale: &Locale, key: &str) -> Json<MessageBody> {
+    Json(MessageBody {
+        message: state.i18n.translate(&locale.0, key, &[]),
+    })
+}
+
+/// The body `render_errors` writes. Only `statusCode`, `message` and `error`
+/// are always there.
+#[derive(utoipa::ToSchema)]
+#[schema(as = Error)]
+#[allow(dead_code)]
+pub struct ErrorBody {
+    #[schema(rename = "statusCode", example = 400)]
+    status_code: u16,
+    /// In the caller's language.
+    #[schema(example = "email must be an email")]
+    message: String,
+    /// The HTTP reason phrase.
+    #[schema(example = "Bad Request")]
+    error: String,
+    #[schema(example = "BAD_USER_INPUT")]
+    code: Option<String>,
+    /// The translation key behind `message`.
+    #[schema(rename = "messageKey", example = "errors.validation_failed")]
+    message_key: Option<String>,
+    /// One entry per invalid field: `field`, `messages`, `messageKeys`.
+    errors: Option<Vec<Value>>,
+    /// Values that help fix the request, such as the allowed file types.
+    details: Option<Value>,
+    #[schema(rename = "requestId")]
+    request_id: Option<String>,
+    /// The underlying failure; only outside production.
+    debug: Option<Value>,
 }
 
 impl IntoResponse for AppError {

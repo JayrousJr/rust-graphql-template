@@ -5,7 +5,14 @@ use serde_json::{Value, json};
 
 use crate::app::AppState;
 
-/// Same body as @nestjs/terminus, so existing uptime checks keep working.
+/// Checks the database. The body has the @nestjs/terminus shape, so uptime
+/// checks written for it keep working.
+#[utoipa::path(get, path = "/health", tag = "app",
+    responses(
+        (status = 200, body = Object, example = json!({ "status": "ok", "info": { "database": { "status": "up" } }, "error": {}, "details": { "database": { "status": "up" } } })),
+        (status = 503, description = "The database is down", body = Object,
+            example = json!({ "status": "error", "info": {}, "error": { "database": { "status": "down" } }, "details": { "database": { "status": "down" } } })),
+    ))]
 pub async fn check(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let database = match sqlx::query("SELECT 1").execute(&state.db).await {
         Ok(_) => json!({ "database": { "status": "up" } }),

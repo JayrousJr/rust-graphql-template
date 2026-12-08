@@ -59,6 +59,7 @@ pub struct RateRule {
 pub struct RateLimitConfig {
     pub enabled: bool,
     pub strict: RateRule,
+    pub refresh: RateRule,
     pub list: RateRule,
 }
 
@@ -216,6 +217,8 @@ pub struct Config {
     pub google_oauth: Option<GoogleOauthConfig>,
     pub mail: MailTransport,
     pub storage: StorageConfig,
+    /// Swagger UI at `/<prefix>/docs`; on by default outside production.
+    pub swagger_enabled: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -262,6 +265,7 @@ impl Config {
             rate_limit: RateLimitConfig {
                 enabled: env.parse("RATE_LIMIT_ENABLED", true),
                 strict: env.rate_rule("RATE_LIMIT_STRICT", 5, 600),
+                refresh: env.rate_rule("RATE_LIMIT_REFRESH", 60, 600),
                 list: env.rate_rule("RATE_LIMIT_LIST", 60, 60),
             },
             log: LogConfig {
@@ -290,6 +294,7 @@ impl Config {
             google_oauth: None,
             mail: MailTransport::Log,
             storage: StorageConfig::Local { dir: String::new() },
+            swagger_enabled: false,
         };
         let development = config.environment == Environment::Development;
         let config = Config {
@@ -299,6 +304,10 @@ impl Config {
             google_oauth: env.google_oauth(),
             mail: env.mail(),
             storage: env.storage(),
+            swagger_enabled: env.parse(
+                "SWAGGER_ENABLED",
+                config.environment != Environment::Production,
+            ),
             log: LogConfig {
                 level: env.parse(
                     "LOG_LEVEL",

@@ -1,9 +1,9 @@
 # rust-graphql-template
 
-A Rust port of `nestjs-graphql-template`. It has the same GraphQL schema, REST
-routes, Socket.IO events and database, so a frontend can switch between the two
-backends without changes. `tests/contract.rs` fails if the two GraphQL schemas
-drift apart.
+A backend template in Rust: a GraphQL API with REST routes for auth and files,
+real-time notifications over Socket.IO, users with roles and permissions, mail,
+newsletters and campaigns, posts with SEO redirects and a sitemap, and visitor
+stats. Clone it, run one script, and it is your project.
 
 Built with axum, async-graphql, sqlx (PostgreSQL), Redis, socketioxide and lettre.
 
@@ -57,8 +57,9 @@ also creates `admin@example.com` and `user@example.com`, both with the password
 ### GraphQL
 
 Open `http://localhost:<PORT>/api/graphql` in a browser. Outside production it
-serves Apollo Sandbox, the same IDE the NestJS template uses. Sandbox loads from
-Apollo's CDN, so it needs an internet connection. In production the page returns 404.
+serves Apollo Sandbox, where you can browse the schema and run queries. Sandbox
+loads from Apollo's CDN, so it needs an internet connection. In production the
+page returns 404.
 
 Logging in happens over REST (see below). Take the `accessToken` it returns and
 add it to the Sandbox headers as `Authorization: Bearer <token>`. Subscriptions
@@ -66,9 +67,24 @@ use the same path over WebSocket (`graphql-transport-ws`).
 
 ### REST
 
-There is no Swagger UI yet (the NestJS template has one at `/api/docs`). Use curl,
-Postman, Bruno or anything similar. Request and response bodies are camelCase
-JSON, and unknown fields in a body are rejected.
+Open `http://localhost:<PORT>/api/docs` for Swagger UI. It lists every REST
+route with its request body, responses and errors, and lets you call them:
+
+1. Run `POST /auth/login` with `{"email":"admin@example.com","password":"Password123!"}`.
+2. Copy the `accessToken` from the response.
+3. Press **Authorize**, paste the token and confirm. Routes with a lock icon now
+   send it.
+
+The refresh token is set as a cookie, so `POST /auth/refresh` works from Swagger
+too. The raw OpenAPI 3.1 document is at `/api/docs/openapi.json`; Postman,
+Bruno and Insomnia can import it.
+
+Swagger UI is on outside production. Set `SWAGGER_ENABLED=true` to turn it on in
+production, or `false` to turn it off everywhere. Its files are built into the
+binary, so it works offline.
+
+The same calls with curl. Request and response bodies are camelCase JSON, and
+unknown fields in a body are rejected.
 
 ```sh
 API=http://localhost:3005/api
@@ -108,11 +124,16 @@ io("http://localhost:3005/ws", { auth: { token: accessToken } })
 
 Each user joins their own room and receives their notifications as they are created.
 
+The GraphQL subscription `onNotification` sends whatever goes through
+`Events::publish`. Nothing in the template publishes to it yet; call it where
+your own features need live updates.
+
 ## Endpoints
 
 | Path | What |
 | --- | --- |
 | `POST /api/graphql` | GraphQL. `GET` opens Apollo Sandbox (not in production) or a `graphql-transport-ws` subscription |
+| `GET /api/docs` | Swagger UI for the REST routes, `/api/docs/openapi.json` for the document |
 | `POST /api/auth/register`, `login`, `refresh`, `logout`, `logout-all` | accounts and tokens |
 | `POST /api/auth/verify-email`, `resend-verification` | email verification |
 | `POST /api/auth/forgot-password`, `reset-password`, `change-password` | passwords |
@@ -139,9 +160,8 @@ The ones you are most likely to touch:
 | `MAIL_MAILER`, `SMTP_*`, `RESEND_API_KEY` | mail; with none set, emails are logged and skipped |
 | `STORAGE_DRIVER`, `AWS_*` | `local` (the `uploads` folder) or `s3` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in, off unless both are set |
-| `NODE_ENV` | `production` turns off Sandbox, demo accounts and debug details in errors |
-
-The NestJS template reads the same `.env`, so one file can drive either backend.
+| `NODE_ENV` | `production` turns off Sandbox, Swagger, demo accounts and debug details in errors |
+| `SWAGGER_ENABLED` | `true` or `false` to override the default for Swagger UI |
 
 ## Database and migrations
 
@@ -170,6 +190,12 @@ cargo test
 
 Every module has integration tests, and each test gets a fresh database
 (`#[sqlx::test]`). Postgres and Redis from `docker compose` must be running.
+
+`tests/contract.rs` compares the GraphQL schema with `contract/schema.graphql`
+and fails on any difference in types, fields or arguments, so the API can't
+change by accident. When you change it on purpose, update `schema.graphql` in
+the same commit. If your project has no other backend or client that depends on
+the exact schema, you can delete the test and the `contract/` folder.
 
 CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, clippy with warnings as
 errors and the tests against Postgres and Redis, then builds the Docker image.
@@ -220,12 +246,24 @@ beats both.
 
 Invalid input lists every bad field at once under `errors`, each with `field`,
 `messages` and `messageKeys`. Outside production, `debug.causes` carries the
-underlying failure. REST errors have the same fields next to NestJS's
-`statusCode`, `message` and `error`.
+underlying failure.
+
+REST errors carry the same fields at the top level, plus `statusCode` and
+`error` (the HTTP reason):
+
+```json
+{
+  "statusCode": 400,
+  "message": "Unsupported file type",
+  "error": "Bad Request",
+  "code": "BAD_USER_INPUT",
+  "messageKey": "errors.unsupported_file_type",
+  "details": { "mimeType": "text/plain", "allowed": ["image/jpeg", "…"] },
+  "requestId": "01a2…"
+}
+```
 
 ## Logs, Sentry and rate limits
-
-These use the same settings as the NestJS template.
 
 Logs are JSON lines on stdout (readable text in development), each with
 `requestId` and `userId`. Every request also gets one access line, and its level
@@ -239,10 +277,13 @@ too with `SENTRY_REPORT_CLIENT_ERRORS=true`. Each request is traced and continue
 the caller's trace from the `sentry-trace` header. Request bodies, cookies, query
 strings and all headers outside a short allowlist are never sent.
 
-Rate limits come in two tiers. `strict` covers login, register, refresh and the
-password and email-verification flows, counted per IP and per account. `list`
-covers listing queries, per user or per IP when signed out. REST and GraphQL count
-the same action together. Counters live in Redis; if Redis fails, requests go
+Rate limits come in three tiers. `strict` covers login, register and the
+password and email-verification flows: 5 per 10 minutes, counted per IP and per
+account. `refresh` covers `POST /auth/refresh`: 60 per 10 minutes per IP, looser
+because clients call it on every page load and a refresh token can't be guessed.
+`list` covers listing queries: 60 a minute, per user or per IP when signed out.
+Each tier has `RATE_LIMIT_<TIER>_LIMIT` and `RATE_LIMIT_<TIER>_WINDOW_SECONDS` in
+`.env`. REST and GraphQL count the same action together. Counters live in Redis; if Redis fails, requests go
 through and the failure is logged. Other endpoints have no limit.
 
 ## Client update check
@@ -274,6 +315,16 @@ Address already in use: another program has the port. Change `PORT`,
 `POSTGRES_PORT` or `REDIS_PORT` in `.env`, and keep `DATABASE_URL` in step with
 `POSTGRES_PORT`.
 
+`429 Too many requests` while developing: you used up a limit, usually `strict` by
+logging in over and over. It clears after `retryAfterSeconds`. To clear it now:
+`docker compose exec redis sh -c "redis-cli --scan --pattern 'ratelimit:*' | xargs -r redis-cli del"`.
+To stop hitting it locally, raise `RATE_LIMIT_STRICT_LIMIT` in your `.env` or set
+`RATE_LIMIT_ENABLED=false`; keep the defaults in production.
+
+`Unknown field "id"` from GraphQL: no type exposes the internal numeric id. Ask
+for `uniqueId` instead, and for links between records use the `…UniqueId`
+fields, such as `userUniqueId`.
+
 `GET /favicon.ico 404` at WARN after opening the API in a browser: the browser
 asks every site for a tab icon and this API has none. It is harmless.
 
@@ -289,6 +340,7 @@ connection, and check that `NODE_ENV` is not `production`.
 | `observability` | Sentry setup and scrubbing, JSON log lines |
 | `request` | request ids, request context, access log |
 | `graphql` | schema, request context, error rendering, DataLoaders, Apollo Sandbox |
+| `openapi` | the OpenAPI document and Swagger UI |
 | `auth` | tokens, sessions, login lockout, password flows, Google, REST routes |
 | `users`, `roles`, `permissions` | accounts and access control (60s permission cache) |
 | `storage` | local or S3 files, upload allowlist |
@@ -299,36 +351,5 @@ connection, and check that `NODE_ENV` is not `production`.
 | `jobs`, `retention` | the scheduled tasks (UTC) and data purges |
 | `app_version` | client update check |
 
-`src/bin/seed.rs` is the seeder, `scripts/init.sh` the project setup, and
-`contract/` holds the script that prints the NestJS schema for the contract test.
-
-## Fixes found while porting
-
-Porting turned up these bugs in the NestJS code. Both templates have the fixes
-(NestJS branch `fix/rust-parity`):
-
-- Real-time notifications reach the user. NestJS put sockets in a room keyed by
-  the token's `sub` (the uniqueId) but emitted to the internal numeric id.
-- Socket payloads and the REST `verify-email` response no longer include internal ids.
-- Soft-deleted posts and redirects are hidden everywhere.
-- `trackPageView` records the signed-in user.
-- Names in email templates are HTML-escaped.
-- REST validation errors name each bad field instead of "Bad Request".
-- Validation messages with a limit (minimum length and the like) show the number.
-- Setting an avatar to the file it already is no longer deletes that file.
-- A slug held by a deleted post counts as taken, instead of failing on the unique index.
-- Renaming a post repoints older redirects at the new URL, so redirects never chain.
-- Sending claims the campaign atomically, so concurrent sends never deliver it
-  twice, and a fast delivery's SENT status is never reset to QUEUED.
-- Campaign status errors are translated and say which statuses are allowed.
-- Redirect status codes must be 301, 302, 307 or 308, and a path cannot redirect to itself.
-- Retention also purges soft-deleted posts, redirects and notifications.
-
-## Differences from the NestJS template
-
-- No Swagger UI.
-- The CSRF guard refuses cookie-only REST calls that change something outside
-  `/auth/*` and GraphQL. NestJS issues double-submit tokens instead. Every such
-  route already needs a bearer token.
-- `onNotification` broadcasts whatever goes through `Events::publish`. As in
-  NestJS, nothing publishes to it by default.
+`src/bin/seed.rs` is the seeder, `scripts/init.sh` the project setup, and `contract/schema.graphql` the schema the
+contract test checks against.

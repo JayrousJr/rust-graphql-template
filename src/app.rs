@@ -24,7 +24,7 @@ use crate::permissions::PermissionCache;
 use crate::rate_limit::{MemoryRateStore, RateLimiter, RateStore};
 use crate::request::{RequestId, assign_request_id, client_ip, peer_ip};
 use crate::storage::Storage;
-use crate::{app_version, auth, health, rest, seo, storage};
+use crate::{app_version, auth, health, openapi, rest, seo, storage};
 use sentry::integrations::tower::NewSentryLayer;
 
 #[derive(Clone)]
@@ -123,11 +123,14 @@ pub fn router(state: AppState) -> Router {
         .merge(seo::routes())
         .merge(app_version::routes());
 
-    let app = if prefix.is_empty() {
+    let mut app = if prefix.is_empty() {
         api
     } else {
         Router::new().nest(&prefix, api)
     };
+    if state.config.swagger_enabled {
+        app = app.merge(openapi::routes(&prefix));
+    }
 
     app.fallback(not_found)
         .layer(middleware::from_fn_with_state(

@@ -13,6 +13,20 @@ use crate::error::{AppResult, Validation};
 #[sqlx(transparent)]
 pub struct Timestamp(pub NaiveDateTime);
 
+/// Sent as an ISO 8601 string in UTC, so the OpenAPI document says so.
+impl utoipa::PartialSchema for Timestamp {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, Type};
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::DateTime)))
+            .examples(["2026-12-03T09:54:33.000Z"])
+            .into()
+    }
+}
+
+impl utoipa::ToSchema for Timestamp {}
+
 impl Timestamp {
     pub fn now() -> Self {
         Self::from(Utc::now())

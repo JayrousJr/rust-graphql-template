@@ -16,10 +16,12 @@ use crate::auth::{bearer_token, tokens};
 use crate::config::{RateLimitConfig, RateRule};
 use crate::error::{AppError, ErrorCode};
 
-/// `strict` guards sign-in and account recovery; `list` guards listings.
+/// `strict` guards sign-in and account recovery; `refresh` guards token
+/// refresh, which clients call on every page load; `list` guards listings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
     Strict,
+    Refresh,
     List,
 }
 
@@ -27,6 +29,7 @@ impl Tier {
     fn as_str(self) -> &'static str {
         match self {
             Self::Strict => "strict",
+            Self::Refresh => "refresh",
             Self::List => "list",
         }
     }
@@ -252,6 +255,7 @@ impl RateLimiter {
     fn rule(&self, tier: Tier) -> RateRule {
         match tier {
             Tier::Strict => self.config.strict,
+            Tier::Refresh => self.config.refresh,
             Tier::List => self.config.list,
         }
     }
@@ -266,6 +270,8 @@ fn counters(tier: Tier, action: &str, caller: &Caller<'_>) -> Vec<(String, &'sta
             Some(user) => vec![(format!("{base}:user:{user}"), "user")],
             None => vec![(ip, "ip")],
         },
+        // A refresh token can't be guessed, so this only stops floods.
+        Tier::Refresh => vec![(ip, "ip")],
         Tier::Strict => {
             let account = match (caller.user, caller.email) {
                 (Some(user), _) => Some(format!("{base}:user:{user}")),
@@ -374,6 +380,7 @@ mod tests {
             RateLimitConfig {
                 enabled: true,
                 strict: rule,
+                refresh: rule,
                 list: rule,
             },
             Arc::new(MemoryRateStore::default()),
@@ -499,6 +506,7 @@ mod tests {
             RateLimitConfig {
                 enabled: true,
                 strict: rule,
+                refresh: rule,
                 list: rule,
             },
             Arc::new(Down),

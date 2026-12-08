@@ -20,7 +20,7 @@ use crate::{app::AppState, auth::secrets, list_response, message_response, mutat
 
 pub use repo::UserRow;
 
-#[derive(SimpleObject, Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(SimpleObject, Serialize, Debug, Clone, PartialEq, Eq, utoipa::ToSchema)]
 #[graphql(complex)]
 #[serde(rename_all = "camelCase")]
 pub struct UserEntity {

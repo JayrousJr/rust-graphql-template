@@ -251,6 +251,9 @@ pub fn routes() -> Router<AppState> {
         .route("/robots.txt", get(robots))
 }
 
+/// Every published, indexable post, with alternate-language links.
+#[utoipa::path(get, path = "/sitemap.xml", tag = "seo",
+    responses((status = 200, content_type = "application/xml", body = String)))]
 async fn sitemap(State(state): State<AppState>) -> AppResult<impl IntoResponse> {
     let posts: Vec<IndexablePost> = sqlx::query_as(
         "SELECT slug, locale, translation_key, updated_at, published_at FROM posts \
@@ -268,6 +271,9 @@ async fn sitemap(State(state): State<AppState>) -> AppResult<impl IntoResponse> 
     ))
 }
 
+/// Allows everything and points crawlers at the sitemap.
+#[utoipa::path(get, path = "/robots.txt", tag = "seo",
+    responses((status = 200, content_type = "text/plain", body = String)))]
 async fn robots(State(state): State<AppState>) -> impl IntoResponse {
     (
         [

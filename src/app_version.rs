@@ -12,7 +12,7 @@ use crate::AppState;
 use crate::error::{AppError, AppResult, Validation};
 use crate::graphql::CtxExt;
 
-#[derive(Enum, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Enum, Serialize, Debug, Clone, Copy, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum ClientPlatform {
     Ios,
@@ -92,7 +92,7 @@ pub fn compare_versions(a: &[u32], b: &[u32]) -> Ordering {
         .unwrap_or(Ordering::Equal)
 }
 
-#[derive(SimpleObject, Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(SimpleObject, Serialize, Debug, Clone, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AppVersionStatus {
     pub platform: ClientPlatform,
@@ -160,6 +160,17 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/app/version", get(version_status))
 }
 
+/// Tells a client whether it must update (`hardUpdate`) or may (`softUpdate`).
+/// Same answer as the `appVersionStatus` query.
+#[utoipa::path(get, path = "/app/version", tag = "app",
+    params(
+        ("platform" = ClientPlatform, Query, description = "Any case: ios, android, web"),
+        ("version" = String, Query, description = "MAJOR[.MINOR[.PATCH]]", example = "2.1.0"),
+    ),
+    responses(
+        (status = 200, body = AppVersionStatus),
+        (status = 400, description = "Missing or invalid platform or version", body = crate::rest::ErrorBody),
+    ))]
 async fn version_status(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,

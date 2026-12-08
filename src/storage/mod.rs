@@ -83,7 +83,7 @@ pub fn safe_folder(folder: &str) -> String {
     }
 }
 
-#[derive(SimpleObject, FromRow, Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(SimpleObject, FromRow, Serialize, Debug, Clone, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntity {
     #[graphql(skip)]

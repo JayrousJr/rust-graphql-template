@@ -5,7 +5,9 @@ use crate::common::{Timestamp, new_unique_id, soft_delete};
 use crate::error::AppResult;
 
 /// One issued refresh token. Its uniqueId is the `sid` claim of the tokens.
-#[derive(SimpleObject, FromRow, Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(
+    SimpleObject, FromRow, Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema,
+)]
 #[graphql(name = "SessionEntity")]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEntity {

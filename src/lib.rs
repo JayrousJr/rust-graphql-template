@@ -16,6 +16,7 @@ pub mod mail;
 pub mod newsletter;
 pub mod notifications;
 pub mod observability;
+pub mod openapi;
 pub mod permissions;
 pub mod rate_limit;
 pub mod request;

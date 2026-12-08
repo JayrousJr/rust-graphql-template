@@ -158,6 +158,36 @@ async fn strict_routes_block_an_address_past_the_limit(db: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
+/// Clients refresh on every page load, so refresh has its own, looser limit
+/// and never eats into the strict one that guards login.
+#[sqlx::test]
+async fn refresh_has_its_own_limit(db: PgPool) {
+    let mut overrides = limited_app_overrides("1").to_vec();
+    overrides.push(("RATE_LIMIT_REFRESH_LIMIT", "3"));
+    let app = TestApp::with(db, &overrides).await;
+    let refresh = || {
+        Request::post("/api/auth/refresh")
+            .header("x-forwarded-for", "203.0.113.1")
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    for remaining in ["2", "1", "0"] {
+        let (status, headers, _) = app.send(refresh()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(headers["x-ratelimit-limit"], "3");
+        assert_eq!(headers["x-ratelimit-remaining"], remaining);
+    }
+    let (status, _, body) = app.json(refresh()).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["details"]["scope"], "ip");
+
+    let (status, _, _) = app
+        .send(forgot_password_from("203.0.113.1", "someone@example.com"))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
 #[sqlx::test]
 async fn rest_and_graphql_share_an_account_counter_across_addresses(db: PgPool) {
     let app = TestApp::with(db, &limited_app_overrides("2")).await;
